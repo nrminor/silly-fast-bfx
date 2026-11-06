@@ -1,0 +1,313 @@
+nextflow_pipeline {
+    name "Integrate preprocessing with reference preparation and downstream screening"
+    script "../main.nf"
+    tag "pipeline"
+    tag "preprocessing_integration"
+
+    test("an explicit rescue policy without references fails even with schema validation disabled") {
+        setup {
+            file(outputDir).mkdirs()
+            new java.util.zip.GZIPOutputStream(file("$outputDir/reads.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                gzip.write(file("${projectDir}/tests/data/deacon/matching.fastq").bytes)
+            }
+            file("$outputDir/samplesheet.csv").text = "sample_id,srr,platform,fastq1,fastq2\nsample,,ont,$outputDir/reads.fastq.gz,\n"
+        }
+        when {
+            params {
+                input = "$outputDir/samplesheet.csv"
+                results = "$outputDir/results"
+                validate_params = false
+                selection_policy = 'enrichment-rescue'
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains('--enrich-index')
+            assert !file("$outputDir/results/preprocessing/reads/sample.qc.fastq.gz").exists()
+        }
+    }
+
+    test("an ONT quality override preserves Illumina quality and other numeric defaults") {
+        setup {
+            file(outputDir).mkdirs()
+            def records = [
+                ['q13', 'ACGT' * 15, '.' * 60],
+                ['q15', 'ACGT' * 15, '0' * 60],
+                ['q21', 'ACGT' * 15, '6' * 60],
+                ['short', 'ACGT', 'IIII'],
+                ['n-rich', 'N' * 5 + 'ACGT' * 15, 'I' * 65],
+            ].collect { id, bases, quality -> "@$id\n$bases\n+\n$quality\n" }
+            new java.util.zip.GZIPOutputStream(file("$outputDir/reads.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                gzip.write(records.join('').bytes)
+            }
+            file("$outputDir/samplesheet.csv").text = "sample_id,srr,platform,fastq1,fastq2\nont,,ont,$outputDir/reads.fastq.gz,\nillumina,,illumina,$outputDir/reads.fastq.gz,\n"
+        }
+        when {
+            params {
+                input = "$outputDir/samplesheet.csv"
+                results = "$outputDir/results"
+                min_read_quality_ont = 14
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.trace.tasks().count { it.name.contains('PREPROCESS_READS_WITH_NUCLEASE') } == 2
+            ['ont', 'illumina'].each { platform ->
+                def settings = new groovy.json.JsonSlurper().parse(file("$outputDir/results/preprocessing/summaries/${platform}.qc.settings.json"))
+                def summary = new groovy.json.JsonSlurper().parse(file("$outputDir/results/preprocessing/summaries/${platform}.qc.json"))
+                def expectedIds = platform == 'ont' ? ['q15', 'q21'] : ['q21']
+                def expected = expectedIds.collect { id ->
+                    "@$id\n" + 'ACGT' * 15 + '\n+\n' + (id == 'q15' ? '0' : '6') * 60 + '\n'
+                }.join('')
+                assertAll(
+                    { assert settings.preprocessing.min_mean_quality == (platform == 'ont' ? 14 : 20) },
+                    { assert settings.preprocessing.min_read_length == 50 },
+                    { assert settings.preprocessing.max_read_ns == 4 },
+                    { assert summary.reads_seen == 5 && summary.reads_emitted == expectedIds.size() },
+                    { assert new java.util.zip.GZIPInputStream(file("$outputDir/results/preprocessing/reads/${platform}.qc.fastq.gz").newInputStream()).withCloseable { it.text } == expected },
+                )
+            }
+        }
+    }
+
+    test("zero minimum length and null N limit are honored without disabling default quality filtering") {
+        setup {
+            file(outputDir).mkdirs()
+            new java.util.zip.GZIPOutputStream(file("$outputDir/reads.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                gzip.write('@retained\nNNNNNN\n+\nIIIIII\n@low-quality\nACGT\n+\n!!!!\n'.bytes)
+            }
+            file("$outputDir/samplesheet.csv").text = "sample_id,srr,platform,fastq1,fastq2\nsample,,illumina,$outputDir/reads.fastq.gz,\n"
+        }
+        when {
+            params {
+                input = "$outputDir/samplesheet.csv"
+                results = "$outputDir/results"
+                min_read_length = 0
+                max_read_ns = null
+            }
+        }
+        then {
+            assert workflow.success
+            def settings = new groovy.json.JsonSlurper().parse(file("$outputDir/results/preprocessing/summaries/sample.qc.settings.json"))
+            def summary = new groovy.json.JsonSlurper().parse(file("$outputDir/results/preprocessing/summaries/sample.qc.json"))
+            assertAll(
+                { assert workflow.trace.tasks().count { it.name.contains('PREPROCESS_READS_WITH_NUCLEASE') } == 1 },
+                { assert settings.preprocessing.min_read_length == 0 },
+                { assert settings.preprocessing.containsKey('max_read_ns') && settings.preprocessing.max_read_ns == null },
+                { assert settings.preprocessing.min_mean_quality == 20 },
+                { assert summary.reads_seen == 2 && summary.reads_emitted == 1 && summary.reads_rejected == 1 },
+                { assert new java.util.zip.GZIPInputStream(file("$outputDir/results/preprocessing/reads/sample.qc.fastq.gz").newInputStream()).withCloseable { it.text } == '@retained\nNNNNNN\n+\nIIIIII\n' },
+            )
+        }
+    }
+
+    test("shares a native Deacon index between QC and downstream screening without adding QC read sets") {
+        setup {
+            file(outputDir).mkdirs()
+            ['sample-a', 'sample-b'].each { id ->
+                new java.util.zip.GZIPOutputStream(file("$outputDir/${id}.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                    gzip.write((file("${projectDir}/tests/data/deacon/matching.fastq").text + '@too-short\nACGT\n+\nIIII\n').bytes)
+                }
+            }
+            file("$outputDir/samplesheet.csv").text = [
+                'sample_id,srr,platform,fastq1,fastq2',
+                "sample-a,,ont,$outputDir/sample-a.fastq.gz,",
+                "sample-b,,ont,$outputDir/sample-b.fastq.gz,",
+            ].join('\n') + '\n'
+        }
+        when {
+            params {
+                input = "$outputDir/samplesheet.csv"
+                results = "$outputDir/results"
+                enrich_reference = [
+                    fasta: [kind: 'local', path: "${projectDir}/tests/data/deacon/reference.fa"],
+                ]
+                enrich_min_hits = 1
+                deacon = [references: [[
+                    id: 'downstream',
+                    fasta: [kind: 'local', path: "${projectDir}/tests/data/deacon/reference.fa"],
+                    filter: [abs_threshold: 1, rel_threshold: 0.0],
+                ]]]
+            }
+        }
+        then {
+            assert workflow.success
+            assertAll(
+                { assert workflow.trace.tasks().count { it.name.contains('BUILD_DEACON_INDEX') } == 1 },
+                { assert workflow.trace.tasks().count { it.name.contains('PREPROCESS_READS_WITH_NUCLEASE') } == 2 },
+                { assert workflow.trace.tasks().count { it.name.contains('ENCODE_READS_WITH_BQTOOLS') } == 0 },
+                { assert workflow.trace.tasks().count { it.name.contains('FILTER_READS_WITH_DEACON') } == 2 },
+                { assert (file("$outputDir/results/deacon/reads").list() as Set) == ['downstream'] as Set },
+                { assert (file("$outputDir/results/deacon/summaries/downstream").list() as Set) == ['sample-a.summary.json', 'sample-b.summary.json'] as Set },
+                { assert file("$outputDir/results/pipeline_info/software_versions.yml").text.contains('deacon: "0.19.1"') },
+            )
+            ['sample-a', 'sample-b'].each { id ->
+                def summary = new groovy.json.JsonSlurper().parse(file("$outputDir/results/preprocessing/summaries/${id}.qc.json"))
+                def settings = new groovy.json.JsonSlurper().parse(file("$outputDir/results/preprocessing/summaries/${id}.qc.settings.json"))
+                def expected = file("${projectDir}/tests/data/deacon/matching.fastq").text
+                assertAll(
+                    { assert summary.reads_seen == 2 && summary.reads_emitted == 1 },
+                    { assert settings.sample.read_set == 'input' },
+                    { assert settings.preprocessing.min_read_length == 50 && settings.preprocessing.min_mean_quality == 12 },
+                    { assert new java.util.zip.GZIPInputStream(file("$outputDir/results/preprocessing/reads/${id}.qc.fastq.gz").newInputStream()).withCloseable { it.text } == expected },
+                    { assert new java.util.zip.GZIPInputStream(file("$outputDir/results/deacon/reads/downstream/${id}.fastq.gz").newInputStream()).withCloseable { it.text } == expected },
+                )
+            }
+        }
+    }
+
+    test("depletion alone retains enrichment-only and neither-hit reads") {
+        setup {
+            file(outputDir).mkdirs()
+            def sequences = [enrich_only: 'AACCGGTT' * 8, deplete_only: 'GATTACA' * 10, both: 'ACGT' * 16, neither: 'T' * 64]
+            file("$outputDir/deplete.fa").text = ">deplete-only\n${sequences.deplete_only}\n>both\n${sequences.both}\n"
+            new java.util.zip.GZIPOutputStream(file("$outputDir/reads.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                gzip.write(sequences.collect { id, bases -> "@$id\n$bases\n+\n" + 'I' * bases.size() + '\n' }.join('').bytes)
+            }
+            file("$outputDir/samplesheet.csv").text = "sample_id,srr,platform,fastq1,fastq2\nselection,,ont,$outputDir/reads.fastq.gz,\n"
+        }
+        when {
+            params {
+                input = "$outputDir/samplesheet.csv"
+                results = "$outputDir/results"
+                deplete_reference = [fasta: [kind: 'local', path: "$outputDir/deplete.fa"]]
+                deplete_min_hits = 1
+            }
+        }
+        then {
+            assert workflow.success
+            def lines = new java.util.zip.GZIPInputStream(file("$outputDir/results/preprocessing/reads/selection.qc.fastq.gz").newInputStream()).withCloseable { it.text.readLines() }
+            def summary = new groovy.json.JsonSlurper().parse(file("$outputDir/results/preprocessing/summaries/selection.qc.json"))
+            assertAll(
+                { assert lines.size() == 8 },
+                { assert [lines[0], lines[4]] == ['@enrich_only', '@neither'] },
+                { assert summary.reads_seen == 4 && summary.reads_emitted == 2 },
+                { assert workflow.trace.tasks().count { it.name.contains('BUILD_DEACON_INDEX') } == 1 },
+                { assert workflow.trace.tasks().count { it.name.contains('FILTER_READS_WITH_DEACON') } == 0 },
+            )
+        }
+    }
+
+    test("combined depletion veto retains only enrichment hits without depletion hits") {
+        setup {
+            file(outputDir).mkdirs()
+            def sequences = [enrich_only: 'AACCGGTT' * 8, deplete_only: 'GATTACA' * 10, both: 'ACGT' * 16, neither: 'T' * 64]
+            // Same source basename and same built index basename exercise role-specific staging.
+            ['enrich', 'deplete'].each { role -> file("$outputDir/$role").mkdirs() }
+            file("$outputDir/enrich/reference.fa").text = ">enrich-only\n${sequences.enrich_only}\n>both\n${sequences.both}\n"
+            file("$outputDir/deplete/reference.fa").text = ">deplete-only\n${sequences.deplete_only}\n>both\n${sequences.both}\n"
+            new java.util.zip.GZIPOutputStream(file("$outputDir/reads.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                gzip.write(sequences.collect { id, bases -> "@$id\n$bases\n+\n" + 'I' * bases.size() + '\n' }.join('').bytes)
+            }
+            file("$outputDir/samplesheet.csv").text = "sample_id,srr,platform,fastq1,fastq2\nselection,,ont,$outputDir/reads.fastq.gz,\n"
+        }
+        when {
+            params {
+                input = "$outputDir/samplesheet.csv"
+                results = "$outputDir/results"
+                enrich_reference = [fasta: [kind: 'local', path: "$outputDir/enrich/reference.fa"]]
+                deplete_reference = [fasta: [kind: 'local', path: "$outputDir/deplete/reference.fa"]]
+                enrich_min_hits = 1
+                deplete_min_hits = 1
+            }
+        }
+        then {
+            assert workflow.success
+            def lines = new java.util.zip.GZIPInputStream(file("$outputDir/results/preprocessing/reads/selection.qc.fastq.gz").newInputStream()).withCloseable { it.text.readLines() }
+            def summary = new groovy.json.JsonSlurper().parse(file("$outputDir/results/preprocessing/summaries/selection.qc.json"))
+            def checksums = file("$outputDir/results/preprocessing/summaries/selection.qc.indexes.sha256").readLines()
+            assertAll(
+                { assert lines.size() == 4 && lines[0] == '@enrich_only' },
+                { assert summary.reads_seen == 4 && summary.reads_emitted == 1 },
+                { assert workflow.trace.tasks().count { it.name.contains('BUILD_DEACON_INDEX') } == 2 },
+                { assert workflow.trace.tasks().count { it.name.contains('PREPROCESS_READS_WITH_NUCLEASE') } == 1 },
+                { assert checksums.size() == 2 },
+                { assert checksums.collect { it.split(/\s+/)[0] }.toSet().size() == 2 },
+                { assert checksums.any { it.endsWith('enrich/deacon.idx') } && checksums.any { it.endsWith('deplete/deacon.idx') } },
+            )
+        }
+    }
+
+    test("combined enrichment rescue retains enrichment hits and reads without depletion hits") {
+        setup {
+            file(outputDir).mkdirs()
+            def sequences = [enrich_only: 'AACCGGTT' * 8, deplete_only: 'GATTACA' * 10, both: 'ACGT' * 16, neither: 'T' * 64]
+            ['enrich', 'deplete'].each { role -> file("$outputDir/$role").mkdirs() }
+            file("$outputDir/enrich/reference.fa").text = ">enrich-only\n${sequences.enrich_only}\n>both\n${sequences.both}\n"
+            file("$outputDir/deplete/reference.fa").text = ">deplete-only\n${sequences.deplete_only}\n>both\n${sequences.both}\n"
+            new java.util.zip.GZIPOutputStream(file("$outputDir/reads.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                gzip.write(sequences.collect { id, bases -> "@$id\n$bases\n+\n" + 'I' * bases.size() + '\n' }.join('').bytes)
+            }
+            file("$outputDir/samplesheet.csv").text = "sample_id,srr,platform,fastq1,fastq2\nselection,,ont,$outputDir/reads.fastq.gz,\n"
+        }
+        when {
+            params {
+                input = "$outputDir/samplesheet.csv"
+                results = "$outputDir/results"
+                enrich_reference = [fasta: [kind: 'local', path: "$outputDir/enrich/reference.fa"]]
+                deplete_reference = [fasta: [kind: 'local', path: "$outputDir/deplete/reference.fa"]]
+                enrich_min_hits = 1
+                deplete_min_hits = 1
+                selection_policy = 'enrichment-rescue'
+            }
+        }
+        then {
+            assert workflow.success
+            def lines = new java.util.zip.GZIPInputStream(file("$outputDir/results/preprocessing/reads/selection.qc.fastq.gz").newInputStream()).withCloseable { it.text.readLines() }
+            def summary = new groovy.json.JsonSlurper().parse(file("$outputDir/results/preprocessing/summaries/selection.qc.json"))
+            assertAll(
+                { assert lines.size() == 12 },
+                { assert [lines[0], lines[4], lines[8]] == ['@enrich_only', '@both', '@neither'] },
+                { assert summary.reads_seen == 4 && summary.reads_emitted == 3 },
+                { assert workflow.trace.tasks().count { it.name.contains('BUILD_DEACON_INDEX') } == 2 },
+                { assert workflow.trace.tasks().count { it.name.contains('FILTER_READS_WITH_DEACON') } == 0 },
+            )
+        }
+    }
+
+    test("bypass preserves every grouped mate lane with colliding basenames") {
+        setup {
+            def matching = file("${projectDir}/tests/data/deacon/matching.fastq").text
+            def nonmatching = file("${projectDir}/tests/data/deacon/nonmatching.fastq").text
+            [
+                'one/r1/reads.fastq.gz': matching.replace('@matching', '@lane-one/1') * 2,
+                'one/r2/reads.fastq.gz': nonmatching,
+                'two/r1/reads.fastq.gz': matching.replace('@matching', '@lane-two/1'),
+                'two/r2/reads.fastq.gz': matching.replace('@matching', '@lane-two/2'),
+            ].each { name, text ->
+                def target = file("$outputDir/lanes/$name")
+                target.parentFile.mkdirs()
+                new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { it.write(text.bytes) }
+            }
+            file("$outputDir/samplesheet.csv").text = "sample_id,srr,platform,fastq1,fastq2,fastq1_glob,fastq2_glob\nlanes,,illumina,,,$outputDir/lanes/*/r1/reads.fastq.gz,$outputDir/lanes/*/r2/reads.fastq.gz\n"
+        }
+        when {
+            params {
+                input = "$outputDir/samplesheet.csv"
+                results = "$outputDir/results"
+                skip_preprocessing = true
+                deacon = [references: [[
+                    id: 'screen',
+                    index: [kind: 'local', path: "${projectDir}/tests/data/deacon/reference.k31w15.idx"],
+                    filter: [abs_threshold: 1, rel_threshold: 0.0],
+                ]]]
+            }
+        }
+        then {
+            assert workflow.success
+            def path = file("$outputDir/results/deacon/reads/screen/lanes.fastq.gz")
+            def records = new java.util.zip.GZIPInputStream(path.newInputStream()).withCloseable { it.text.readLines().collate(4) }
+            def matching = file("${projectDir}/tests/data/deacon/matching.fastq").text
+            def expected = (matching.replace('@matching', '@lane-one/1') * 2 +
+                matching.replace('@matching', '@lane-two/1') +
+                matching.replace('@matching', '@lane-two/2')).readLines().collate(4)
+            def summary = new groovy.json.JsonSlurper().parse(file("$outputDir/results/deacon/summaries/screen/lanes.summary.json"))
+            assertAll(
+                { assert workflow.trace.tasks().count { it.name.contains('FILTER_READS_WITH_DEACON') } == 1 },
+                { assert workflow.trace.tasks().every { !it.name.contains('PREPROCESS_READS_WITH_NUCLEASE') && !it.name.contains('ENCODE_READS_WITH_BQTOOLS') && !it.name.contains('CONCATENATE_CBQS_WITH_BQTOOLS') } },
+                { assert records.countBy { it } == expected.countBy { it } },
+                { assert summary.seqs_in == 5 && summary.seqs_out == 4 },
+            )
+        }
+    }
+}

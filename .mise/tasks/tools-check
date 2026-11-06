@@ -7,6 +7,9 @@ sylph-tax --help >/dev/null
 sracha --help >/dev/null
 "$(mise where skope)/bin/skope" --version
 "$(mise where deacon)/deacon" --version
+"$(mise where nuclease)/bin/nuclease" --version
+"$(mise where nuclease)/bin/nuclease" --help | grep -F -- --enrich-index >/dev/null
+"$(mise where nuclease)/bin/nuclease" --help | grep -F -- --deplete-index >/dev/null
 "$(mise where sylph)/bin/sylph" --version
 "$(mise where bqtools)/bin/bqtools" --version
 minimap2 --version

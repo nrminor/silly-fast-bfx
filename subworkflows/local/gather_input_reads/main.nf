@@ -47,6 +47,8 @@ workflow GATHER_INPUT_READS {
         tuple(
             meta + [
                 read_set: 'input',
+                read_structure: fastq2 ? 'paired' : 'single',
+                r1_count: 1,
             ],
             [fastq1, fastq2].findAll(),
         )
@@ -67,6 +69,8 @@ workflow GATHER_INPUT_READS {
         tuple(
             meta + [
                 read_set: 'input',
+                read_structure: fastq2_glob ? 'paired' : 'single',
+                r1_count: r1.size(),
             ],
             r1 + r2,
         )
@@ -82,15 +86,22 @@ workflow GATHER_INPUT_READS {
     DOWNLOAD_SRACHA_FASTQ(VALIDATE_SRACHA_RUN.out.runs)
 
     ch_sra_reads = DOWNLOAD_SRACHA_FASTQ.out.reads.map { meta, reads ->
-        def ordered_reads = [reads].flatten().sort {
+        def all_reads = [reads].flatten().sort {
             left, right -> left.toString() <=> right.toString()
         }
+        def r1 = all_reads.findAll { it.name ==~ /(?i)(SRR|ERR|DRR)\d+_1\.fastq\.gz/ }
+        def r2 = all_reads.findAll { it.name ==~ /(?i)(SRR|ERR|DRR)\d+_2\.fastq\.gz/ }
+        def singles = all_reads - r1 - r2
+        def has_mates = r1 || r2
+        def structure = !has_mates ? 'single' : (r1.size() == 1 && r2.size() == 1 && !singles ? 'paired' : 'mixed')
 
         tuple(
             meta + [
                 read_set: 'input',
+                read_structure: structure,
+                r1_count: has_mates ? r1.size() : singles.size(),
             ],
-            ordered_reads,
+            r1 + r2 + singles,
         )
     }
 

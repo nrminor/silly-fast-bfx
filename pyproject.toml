@@ -11,6 +11,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+  "jsonschema==4.26.0",
   "nf-core==4.1.0",
   "ruff==0.16.9",
   "ty==0.0.84",

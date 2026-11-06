@@ -23,6 +23,26 @@
       "format": "path",
       "description": "Nextflow work directory. Defaults to NXF_WORK when set, otherwise work/ in the launch directory."
     },
+    "skip_preprocessing": {
+      "type": "boolean",
+      "default": false,
+      "description": "Skip preprocessing entirely; optional preprocessing transforms cannot be enabled."
+    },
+    "preprocessing_passthrough": {"type": "boolean", "default": false, "description": "Validate reads without preprocessing filters or transforms."},
+    "min_read_length": {"type": "integer", "minimum": 0, "default": 50, "description": "Minimum read length after trimming; zero disables the filter."},
+    "max_read_ns": {"type": ["integer", "null"], "minimum": 0, "default": 4, "description": "Maximum Ns per read; null disables the Ns filter."},
+    "min_read_quality_illumina": {"type": "number", "minimum": 0, "maximum": 93, "default": 20, "description": "Minimum mean Phred quality after trimming for Illumina reads; zero disables the filter."},
+    "min_read_quality_ont": {"type": "number", "minimum": 0, "maximum": 93, "default": 12, "description": "Minimum mean Phred quality after trimming for Oxford Nanopore reads; zero disables the filter."},
+    "trim_min_quality": {"type": "integer", "minimum": 0, "maximum": 93, "default": 0, "description": "3-prime quality trimming threshold; zero disables trimming."},
+    "min_read_entropy": {"type": "number", "minimum": 0, "maximum": 2, "default": 0, "description": "Minimum Shannon sequence entropy from 0 to 2; zero disables the filter."},
+    "adapter_preset": {"type": "string", "enum": ["none", "illumina-truseq", "illumina-nextera", "illumina-truseq-small-rna", "illumina-stranded-rna-ligation", "illumina-scriptseq-truseq-methylation", "mgi-dnbseq", "qiaseq-mirna"], "default": "none", "description": "Canonical nuclease adapter preset; none disables adapter trimming."},
+    "merge_pairs": {"type": "boolean", "default": false, "description": "Attempt to merge paired reads."},
+    "dedup": {"type": "boolean", "default": false, "const": false, "errorMessage": "Preprocessing deduplication is unsupported pending a nuclease release.", "description": "Unsupported pending a nuclease release; must be false."},
+    "enrich_reference": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/preprocessing_reference"}], "default": null, "description": "Optional enrichment reference, supplied as a FASTA or prebuilt index descriptor."},
+    "deplete_reference": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/preprocessing_reference"}], "default": null, "description": "Optional depletion reference, supplied as a FASTA or prebuilt index descriptor."},
+    "enrich_min_hits": {"type": "integer", "minimum": 1, "default": 2, "description": "Minimum distinct minimizer hits for enrichment."},
+    "deplete_min_hits": {"type": "integer", "minimum": 1, "default": 2, "description": "Minimum distinct minimizer hits for depletion."},
+    "selection_policy": {"type": "string", "enum": ["depletion-veto", "enrichment-rescue"], "default": "depletion-veto", "description": "Selection policy when both references are present; enrichment-rescue requires both."},
     "deacon_read_encoding": {
       "type": "string",
       "enum": ["fastq", "cbq"],
@@ -122,7 +142,47 @@
       "hidden": true
     }
   },
+  "allOf": [
+    {
+      "if": {"required": ["skip_preprocessing"], "properties": {"skip_preprocessing": {"const": true}}},
+      "then": {"allOf": [{"$ref": "#/$defs/no_optional_preprocessing"}, {"not": {"required": ["preprocessing_passthrough"], "properties": {"preprocessing_passthrough": {"const": true}}}}]}
+    },
+    {
+      "if": {"required": ["preprocessing_passthrough"], "properties": {"preprocessing_passthrough": {"const": true}}},
+      "then": {"$ref": "#/$defs/no_optional_preprocessing"}
+    },
+    {
+      "if": {"required": ["selection_policy"], "properties": {"selection_policy": {"const": "enrichment-rescue"}}},
+      "then": {"required": ["enrich_reference", "deplete_reference"], "properties": {"enrich_reference": {"type": "object"}, "deplete_reference": {"type": "object"}}}
+    }
+  ],
   "$defs": {
+    "no_optional_preprocessing": {
+      "not": {
+        "anyOf": [
+          {"required": ["merge_pairs"], "properties": {"merge_pairs": {"const": true}}},
+          {"required": ["dedup"], "properties": {"dedup": {"const": true}}},
+          {"required": ["trim_min_quality"], "properties": {"trim_min_quality": {"exclusiveMinimum": 0}}},
+          {"required": ["min_read_entropy"], "properties": {"min_read_entropy": {"exclusiveMinimum": 0}}},
+          {"required": ["adapter_preset"], "properties": {"adapter_preset": {"not": {"const": "none"}}}},
+          {"required": ["enrich_reference"], "properties": {"enrich_reference": {"type": "object"}}},
+          {"required": ["deplete_reference"], "properties": {"deplete_reference": {"type": "object"}}}
+        ]
+      }
+    },
+    "preprocessing_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fasta": {"$ref": "#/$defs/artifact_source", "description": "Reference used to build an index."},
+        "index": {"$ref": "#/$defs/artifact_source", "description": "Prebuilt Deacon index."},
+        "build": {"$ref": "#/$defs/deacon_build", "description": "Index build settings, allowed only with fasta."}
+      },
+      "oneOf": [
+        {"required": ["fasta"], "not": {"required": ["index"]}},
+        {"required": ["index"], "not": {"anyOf": [{"required": ["fasta"]}, {"required": ["build"]}]}}
+      ]
+    },
     "reference_id": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",

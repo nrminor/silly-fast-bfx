@@ -124,7 +124,7 @@ workflow PREPARE_REFERENCES {
     ch_deacon_source_uses = channel.fromList(normalized_deacon_references).map { reference ->
         def role = reference.fasta ? 'fasta' : 'index'
         def source = reference[role]
-        tuple(source.path ?: source.url, 'deacon', reference, role, 0, source)
+        tuple(source.path ?: source.url, reference.qc_role ? 'preprocessing' : 'deacon', reference, role, 0, source)
     }
 
     ch_sylph_source_uses = channel.fromList(normalized_sylph_references).flatMap { reference ->
@@ -214,7 +214,7 @@ workflow PREPARE_REFERENCES {
     }
 
     ch_reference_sources = ch_verified_sources.branch {
-        deacon: it[0] == 'deacon'
+        deacon: it[0] in ['deacon', 'preprocessing']
         sylph: it[0] == 'sylph'
         skope: it[0] == 'skope'
         mapping: it[0] == 'mapping'
@@ -378,7 +378,7 @@ workflow PREPARE_REFERENCES {
     ch_skope_references = ch_skope_prebuilt_references.mix(ch_skope_built_references)
 
     ch_deacon_manifest_jobs = ch_deacon_sources.map { reference, source, artifact ->
-        tuple('deacon', reference, [source])
+        tuple(reference.qc_role ? 'preprocessing' : 'deacon', reference, [source])
     }
     ch_sylph_manifest_jobs = ch_sylph_grouped.map { reference, entries ->
         tuple('sylph', reference, entries*.source)

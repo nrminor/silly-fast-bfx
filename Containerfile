@@ -49,6 +49,7 @@ RUN pixi install --environment default --locked && \
     mkdir -p /opt/runtime/bin && \
     cp "$(mise where skope)/bin/skope" /opt/runtime/bin/skope && \
     cp "$(mise where deacon)/deacon" /opt/runtime/bin/deacon && \
+    cp "$(mise where nuclease)/bin/nuclease" /opt/runtime/bin/nuclease && \
     cp "$(mise where sylph)/bin/sylph" /opt/runtime/bin/sylph && \
     cp "$(mise where bqtools)/bin/bqtools" /opt/runtime/bin/bqtools
 
@@ -84,6 +85,9 @@ RUN python -c "import Bio, polars, pysam" && \
     sracha --help >/dev/null && \
     skope --version && \
     deacon --version && \
+    nuclease --version && \
+    nuclease --help | grep -F -- --enrich-index >/dev/null && \
+    nuclease --help | grep -F -- --deplete-index >/dev/null && \
     sylph --version && \
     bqtools --version && \
     minimap2 --version && \

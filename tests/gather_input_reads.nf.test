@@ -47,9 +47,9 @@ nextflow_workflow {
                 { assert preserved.name == "samplesheet.csv" },
                 { assert preserved.text == file("$outputDir/exact.csv").text },
                 { assert reads_by_id.keySet() == ["paired", "single"] as Set },
-                { assert reads_by_id.paired.meta == [id: "paired", platform: "illumina", read_set: "input"] },
+                { assert reads_by_id.paired.meta == [id: "paired", platform: "illumina", read_set: "input", read_structure: "paired", r1_count: 1] },
                 { assert reads_by_id.paired.reads == ["paired_R1.fastq.gz", "paired_R2.fastq.gz"] },
-                { assert reads_by_id.single.meta == [id: "single", platform: "ont", read_set: "input"] },
+                { assert reads_by_id.single.meta == [id: "single", platform: "ont", read_set: "input", read_structure: "single", r1_count: 1] },
                 { assert reads_by_id.single.reads == ["single.fastq.gz"] },
             )
         }
@@ -91,7 +91,7 @@ nextflow_workflow {
                 { assert !workflow.trace.tasks().any { it.name.contains('VALIDATE_SRACHA_RUN') } },
                 { assert !workflow.trace.tasks().any { it.name.contains('DOWNLOAD_SRACHA_FASTQ') } },
                 { assert !workflow.stderr.join('\n').contains('use `files()` instead') },
-                { assert output[0] == [id: 'grouped', platform: 'illumina', read_set: 'input'] },
+                { assert output[0] == [id: 'grouped', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2] },
                 { assert reads == [
                     'grouped_L001_R1_001.fastq.gz',
                     'grouped_L002_R1_001.fastq.gz',
@@ -99,6 +99,38 @@ nextflow_workflow {
                     'grouped_L002_R2_001.fastq.gz',
                 ] },
             )
+        }
+    }
+
+    test("preserves unequal grouped mates for preprocessing validation or bypass") {
+        setup {
+            def samplesheet = file("$outputDir/unequal.csv")
+            samplesheet.parentFile.mkdirs()
+            ['lane1_R1.fastq.gz', 'lane2_R1.fastq.gz', 'lane1_R2.fastq.gz'].each { name ->
+                new java.util.zip.GZIPOutputStream(file("$outputDir/$name").newOutputStream()).withCloseable { gzip ->
+                    gzip.write('@read\nAC\n+\nII\n'.bytes)
+                }
+            }
+            samplesheet.text = [
+                'sample_id,srr,platform,fastq1,fastq2,fastq1_glob,fastq2_glob',
+                "unequal,,illumina,,,$outputDir/lane*_R1.fastq.gz,$outputDir/lane*_R2.fastq.gz",
+            ].join('\n') + '\n'
+        }
+
+        when {
+            workflow {
+                """
+                input[0] = "$outputDir/unequal.csv"
+                """
+            }
+        }
+
+        then {
+            assert workflow.success
+            def output = workflow.out.reads[0]
+            assert output[0].read_structure == 'paired'
+            assert output[0].r1_count == 2
+            assert output[1].size() == 3
         }
     }
 
@@ -134,6 +166,9 @@ nextflow_workflow {
                 "sample_id,srr,platform,fastq1,fastq2",
                 "single-sra,srr000001,Oxford_Nanopore,,",
                 "paired-sra,SRR000002,illumina,,",
+                "mixed-sra,SRR000003,illumina,,",
+                "missing-r2,SRR000004,illumina,,",
+                "missing-r1,SRR000005,illumina,,",
             ].join('\n') + '\n'
         }
 
@@ -151,13 +186,19 @@ nextflow_workflow {
             }
             assertAll(
                 { assert workflow.success },
-                { assert workflow.trace.tasks().count { it.name.contains('VALIDATE_SRACHA_RUN') } == 2 },
-                { assert workflow.trace.tasks().count { it.name.contains('DOWNLOAD_SRACHA_FASTQ') } == 2 },
-                { assert reads_by_id.keySet() == ['single-sra', 'paired-sra'] as Set },
-                { assert reads_by_id['single-sra'].meta == [id: 'single-sra', platform: 'ont', read_set: 'input'] },
+                { assert workflow.trace.tasks().count { it.name.contains('VALIDATE_SRACHA_RUN') } == 5 },
+                { assert workflow.trace.tasks().count { it.name.contains('DOWNLOAD_SRACHA_FASTQ') } == 5 },
+                { assert reads_by_id.keySet() == ['single-sra', 'paired-sra', 'mixed-sra', 'missing-r2', 'missing-r1'] as Set },
+                { assert reads_by_id['single-sra'].meta == [id: 'single-sra', platform: 'ont', read_set: 'input', read_structure: 'single', r1_count: 1] },
                 { assert reads_by_id['single-sra'].reads == ['SRR000001.fastq.gz'] },
-                { assert reads_by_id['paired-sra'].meta == [id: 'paired-sra', platform: 'illumina', read_set: 'input'] },
+                { assert reads_by_id['paired-sra'].meta == [id: 'paired-sra', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 1] },
                 { assert reads_by_id['paired-sra'].reads == ['SRR000002_1.fastq.gz', 'SRR000002_2.fastq.gz'] },
+                { assert reads_by_id['mixed-sra'].meta == [id: 'mixed-sra', platform: 'illumina', read_set: 'input', read_structure: 'mixed', r1_count: 1] },
+                { assert reads_by_id['mixed-sra'].reads == ['SRR000003_1.fastq.gz', 'SRR000003_2.fastq.gz', 'SRR000003_0.fastq.gz'] },
+                { assert reads_by_id['missing-r2'].meta.read_structure == 'mixed' && reads_by_id['missing-r2'].meta.r1_count == 1 },
+                { assert reads_by_id['missing-r2'].reads == ['SRR000004_1.fastq.gz'] },
+                { assert reads_by_id['missing-r1'].meta.read_structure == 'mixed' && reads_by_id['missing-r1'].meta.r1_count == 0 },
+                { assert reads_by_id['missing-r1'].reads == ['SRR000005_2.fastq.gz'] },
             )
         }
     }

@@ -15,6 +15,7 @@ process DOWNLOAD_SRACHA_FASTQ {
     """
     sracha get \
         --split split-3 \
+        --paired-suffix numeric \
         --gzip-level 1 \
         --threads ${task.cpus} \
         --no-progress \

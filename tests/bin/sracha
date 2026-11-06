@@ -11,7 +11,7 @@ case "${1:-}" in
         ;;
     info)
         accession="${*: -1}"
-        if [[ ! "$accession" =~ ^SRR00000[123]$ ]]; then
+        if [[ ! "$accession" =~ ^SRR00000[12345]$ ]]; then
             printf 'unable to resolve %s\n' "$accession" >&2
             exit 1
         fi
@@ -31,6 +31,12 @@ case "${1:-}" in
                 write_fastq "${accession}_2.fastq.gz"
                 write_fastq "${accession}_0.fastq.gz"
                 write_fastq "${accession}_1.fastq.gz"
+                ;;
+            SRR000004)
+                write_fastq "${accession}_1.fastq.gz"
+                ;;
+            SRR000005)
+                write_fastq "${accession}_2.fastq.gz"
                 ;;
             *)
                 printf 'unexpected fake sracha accession: %s\n' "$accession" >&2

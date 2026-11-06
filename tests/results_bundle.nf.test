@@ -71,6 +71,10 @@ nextflow_pipeline {
                 { assert workflow.success },
                 {
                     assert published as Set == [
+                        "preprocessing/reads/sample-a.qc.fastq.gz",
+                        "preprocessing/summaries/sample-a.qc.json",
+                        "preprocessing/summaries/sample-a.qc.settings.json",
+                        "preprocessing/summaries/sample-a.qc.indexes.sha256",
                         "deacon/summaries/deacon-a/sample-a.summary.json",
                         "deacon/reads/deacon-a/sample-a.fastq.gz",
                         "deacon/summaries/deacon-empty/sample-a.summary.json",
@@ -162,6 +166,10 @@ nextflow_pipeline {
                 { assert workflow.trace.tasks().count { it.name.contains('STORE_CLASSIFIED_READS') } == 1 },
                 {
                     assert published as Set == [
+                        'preprocessing/reads/sample-a.qc.fastq.gz',
+                        'preprocessing/summaries/sample-a.qc.json',
+                        'preprocessing/summaries/sample-a.qc.settings.json',
+                        'preprocessing/summaries/sample-a.qc.indexes.sha256',
                         'pipeline_info/samplesheet.csv',
                         'pipeline_info/software_versions.yml',
                         'pipeline_info/execution_report.html',

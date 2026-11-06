@@ -4,6 +4,101 @@ nextflow_pipeline {
     tag "pipeline"
     tag "validation"
 
+    test("help remains available with unavailable preprocessing options") {
+        options '--help --dedup'
+        then {
+            assert workflow.success
+        }
+    }
+
+    test("the obsolete nested preprocessing parameter is rejected by the schema") {
+        when {
+            params {
+                input = "/not-read.csv"
+                preprocessing = [min_length: 50]
+            }
+        }
+        then {
+            assert workflow.failed
+            assert workflow.stderr.join('\n').contains('preprocessing')
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("enrichment reference descriptors reject the obsolete nested hit threshold") {
+        when {
+            params {
+                input = "/not-read.csv"
+                enrich_reference = [index: [kind: 'local', path: "${projectDir}/tests/data/deacon/reference.k31w15.idx"], min_hits: 1]
+            }
+        }
+        then {
+            assert workflow.failed
+            assert workflow.stderr.join('\n').contains('min_hits')
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("depletion reference descriptors reject the obsolete nested hit threshold") {
+        when {
+            params {
+                input = "/not-read.csv"
+                deplete_reference = [index: [kind: 'local', path: "${projectDir}/tests/data/deacon/reference.k31w15.idx"], min_hits: 1]
+            }
+        }
+        then {
+            assert workflow.failed
+            assert workflow.stderr.join('\n').contains('min_hits')
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("dedup is rejected even with parameter validation disabled") {
+        when {
+            params {
+                input = "/not-read.csv"
+                validate_params = false
+                dedup = true
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains('dedup is not supported')
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("bypass rejects explicit preprocessing operations before acquisition") {
+        when {
+            params {
+                input = "/not-read.csv"
+                validate_params = false
+                skip_preprocessing = true
+                merge_pairs = true
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains('skip_preprocessing conflicts')
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("passthrough rejects optional transformations") {
+        when {
+            params {
+                input = "/not-read.csv"
+                validate_params = false
+                preprocessing_passthrough = true
+                trim_min_quality = 20
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains('preprocessing_passthrough conflicts')
+        }
+    }
+
     test("ordinary runs require a samplesheet") {
         when {
             params {

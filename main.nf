@@ -3,6 +3,7 @@
 include { UTILS_NFSCHEMA_PLUGIN } from './subworkflows/nf-core/utils_nfschema_plugin'
 include { GATHER_INPUT_READS    } from './subworkflows/local/gather_input_reads'
 include { PREPARE_REFERENCES    } from './subworkflows/local/prepare_references'
+include { PREPROCESS_READS } from './subworkflows/local/preprocess_reads'
 include { SCREEN_READ_SETS      } from './subworkflows/local/screen_read_sets'
 include { MAP_READ_SETS      } from './subworkflows/local/map_read_sets'
 include { validate              } from 'plugin/nf-schema'
@@ -64,6 +65,21 @@ workflow {
         validate(params, parameters_schema)
     }
 
+    if (!params.help && !params.help_full) {
+        if (params.dedup) {
+            error 'dedup is not supported by the pinned nuclease build. Leave it false until a dedup-capable release is integrated.'
+        }
+        optional_preprocessing = params.merge_pairs || params.trim_min_quality > 0 ||
+            params.min_read_entropy > 0 || params.adapter_preset != 'none' ||
+            params.enrich_reference || params.deplete_reference || params.selection_policy != 'depletion-veto'
+        if (params.skip_preprocessing && (optional_preprocessing || params.preprocessing_passthrough)) {
+            error 'skip_preprocessing conflicts with explicitly enabled preprocessing operations.'
+        }
+        if (params.preprocessing_passthrough && optional_preprocessing) {
+            error 'preprocessing_passthrough conflicts with optional transformations and index selection.'
+        }
+    }
+
     deacon_references = params.get('deacon')?.references ?: []
     sylph_references = params.get('sylph')?.references ?: []
     skope_references = params.get('skope')?.references ?: []
@@ -78,6 +94,11 @@ workflow {
     active_sylph_references = sylph_references.findAll { sylph_enabled }
     active_skope_references = skope_references.findAll { skope_enabled }
     active_mapping_references = mapping_references.findAll { mapping_enabled }
+
+    preprocessing_references = [
+        params.enrich_reference ? params.enrich_reference + [id: 'enrich', qc_role: 'enrich'] : null,
+        params.deplete_reference ? params.deplete_reference + [id: 'deplete', qc_role: 'deplete'] : null,
+    ].findAll()
 
     ansi_enabled = workflow.session.ansiLog &&
         !workflow.session.config.navigate('validation.monochromeLogs')
@@ -127,12 +148,21 @@ workflow {
         active_mapping_references ? ["${colors.bold}Mapping reference selection${colors.reset}"] + mapping_summary + [''] : [],
     ].flatten()
 
+    preprocessing_summary = params.skip_preprocessing
+        ? 'disabled (original files; no QC validation or summaries)'
+        : params.preprocessing_passthrough
+            ? 'validation and summaries only'
+            : "minimum length ${params.min_read_length}, mean Q Illumina ${params.min_read_quality_illumina} / ONT ${params.min_read_quality_ont}"
+
     pipeline_name = workflow.manifest.name.tokenize('/').last()
     launch_summary = ([
         "${colors.bold}${pipeline_name} (pre-versioned)${colors.reset}",
         "-${colors.dim}----------------------------------------------------${colors.reset}-",
         '',
     ] + (search_summary ?: ["${colors.bold}No searches enabled${colors.reset}", '']) + [
+        "${colors.bold}Shared preprocessing${colors.reset}",
+        "  ${preprocessing_summary}",
+        '',
         "${colors.bold}Input and output${colors.reset}",
         "  ${colors.blue}samplesheet: ${colors.green}${params.input}${colors.reset}",
         "  ${colors.blue}results: ${colors.green}${params.results}${colors.reset}",
@@ -160,15 +190,20 @@ workflow {
     GATHER_INPUT_READS(params.input)
 
     PREPARE_REFERENCES(
-        active_deacon_references,
+        active_deacon_references + preprocessing_references,
         active_sylph_references,
         active_skope_references,
         active_mapping_references,
     )
 
-    SCREEN_READ_SETS(
+    PREPROCESS_READS(
         GATHER_INPUT_READS.out.reads,
-        PREPARE_REFERENCES.out.deacon,
+        PREPARE_REFERENCES.out.deacon.filter { reference, index -> reference.qc_role },
+    )
+
+    SCREEN_READ_SETS(
+        PREPROCESS_READS.out.reads,
+        PREPARE_REFERENCES.out.deacon.filter { reference, index -> !reference.qc_role },
         PREPARE_REFERENCES.out.sylph,
         PREPARE_REFERENCES.out.sylph_taxonomy,
         PREPARE_REFERENCES.out.skope,

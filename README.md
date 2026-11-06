@@ -4,7 +4,7 @@
 
 ## Overview
 
-The pipeline begins with one input read set per samplesheet row. It can then run four paths:
+The pipeline begins with one input read set per samplesheet row and applies shared, pair-aware nuclease QC by default. The resulting reads feed all four analysis paths:
 
 1. **Deacon** builds or accepts a minimizer index and filters every input read set. Each Deacon reference specification produces a distinct filtered read set for each sample.
 2. **Sylph** sketches selected read sets, profiles each sample sketch against a source-built or prebuilt database, and optionally applies configured taxonomy metadata to meaningful profiles.
@@ -73,6 +73,45 @@ Built indexes and databases, sample sketches, CBQ read encodings, and downloaded
 
 ## Pipeline Configuration
 
+### Shared preprocessing
+
+`silly-fast-bfx` performs read preprocessing with [`nuclease`](https://github.com/nrminor/nuclease), which is an all-in-one streaming preprocessor that eliminates the need to material multiple intermediate FASTQ files on disk. With provided defaults, `nuclease` validates FASTQ records and applies a minimum length of 50 bases, at most four Ns, and minimum mean quality Q20 for Illumina or Q12 for ONT. These are pipeline-owned defaults. Quality trimming, adapter trimming, entropy filtering, pair merging, enrichment, and depletion are opt-in. Malformed records fail the sample rather than being silently discarded.
+
+```yaml
+skip_preprocessing: false
+preprocessing_passthrough: false
+min_read_length: 50
+max_read_ns: 4
+min_read_quality_illumina: 20
+min_read_quality_ont: 12
+trim_min_quality: 0
+min_read_entropy: 0
+adapter_preset: none
+merge_pairs: false
+dedup: false
+```
+
+Preprocessing parameters are top-level; only reference descriptors remain nested. Set `skip_preprocessing: true` to forward original files without running nuclease or producing QC summaries. Bypass rejects explicitly enabled optional operations instead of silently ignoring them. Alternatively, `preprocessing_passthrough: true` retains validation and summaries without transformations; passthrough cannot be combined with optional operations or bypass. Baseline length and quality settings may still be specified with either mode. Individual length, quality, trimming, and entropy thresholds can be disabled with zero; `max_read_ns: null` disables the N-count limit. Entropy uses nuclease's Shannon scale of 0–2, not NVD's normalized k-mer entropy. Pair merging applies only to paired inputs. Deduplication is currently unsupported and must remain false.
+
+Enrichment and depletion are shared preprocessing choices, not additional named analysis read sets. Each accepts either `fasta` with optional `build` settings or a prebuilt `index`, using the same local/HTTPS source maps as other references:
+
+```yaml
+enrich_reference:
+  fasta: {kind: local, path: /refs/targets.fasta}
+  build: {kmer_length: 31, window_size: 15}
+deplete_reference:
+  index: {kind: local, path: /refs/host.idx}
+enrich_min_hits: 2
+deplete_min_hits: 2
+selection_policy: depletion-veto
+```
+
+Both references default to null; `enrich_min_hits` and `deplete_min_hits` independently default to 2. Enrichment and/or depletion operates before trimming, pair merging, etc., and thresholds are applied per pair when reads are paired as opposed to per read. When enriching and depleting, `depletion-veto` requires an enrichment match and no depletion match. `enrichment-rescue` requires both references and keeps enrichment matches or reads without a depletion match, including reads matching neither index.
+
+If preprocessing is included, `input` read sets downstream will refer to all input reads that pass preprocessing QC, not _all_ input reads. If sketching, profiling, etc. on all input reads is desired, simply turn off preprocessing with `skip_preprocessing: true`.
+
+### Analysis configuration
+
 The params YAML names the samplesheet and declares tool-specific reference specifications. Start from the [example YAML](assets/params.example.yaml); use [`nextflow_schema.json`](nextflow_schema.json) for the complete parameter contract and [`assets/samplesheet_schema.json`](assets/samplesheet_schema.json) for the samplesheet contract rather than copying every scientific option into a run guide. For Sylph, `profile.min_matching_kmers` sets the minimum number of sampled reference k-mers matching the reads (default 7, including 0 as an override); `profile.min_reference_kmers` separately limits reference sketch size (default 50).
 
 Set `work_dir: /scratch/my-run/work` in the params YAML to choose Nextflow's work directory without passing `-work-dir`. When omitted, it defaults to `NXF_WORK` when set, otherwise `work/` in the launch directory. This is separate from `results`, which controls the published results bundle.
@@ -97,7 +136,7 @@ The samplesheet supports three source modes. For users in the O'Connor group, th
 | Grouped local FASTQs | `fastq1_glob`, optional `fastq2_glob` | Resolves every matching gzip FASTQ and emits the sorted `fastq1_glob` matches followed by the sorted `fastq2_glob` matches. |
 | SRA-family accession | `srr` | Accepts `SRR`, `ERR`, or `DRR` run accessions and downloads the read data with SRACha. |
 
-Every row also supplies a unique `sample_id` and an Illumina or ONT `platform`. Use exactly one source mode per row. Local FASTQs must be gzip-compressed. FASTQs are processed in order; mate relationships are not preserved. SRA-family accessions may resolve to one or more FASTQs. See the [example samplesheet](assets/samplesheet.example.csv) for the exact-local column layout.
+Every row also supplies a unique `sample_id` and an Illumina or ONT `platform`. Use exactly one source mode per row. Local FASTQs must be gzip-compressed. Mate relationships are preserved through preprocessing, then discarded for independent-record analysis. SRA-family accessions may resolve to one or more FASTQs. See the [example samplesheet](assets/samplesheet.example.csv) for the exact-local column layout.
 
 Reference sources use either an absolute local path (`kind: local`) or an HTTPS URL (`kind: https`). Either form may include an expected `sha256`; the pipeline verifies it when supplied and always publishes the observed checksum. Each tool has its own source-built and prebuilt forms:
 

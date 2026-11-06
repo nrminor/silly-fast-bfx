@@ -1,0 +1,368 @@
+nextflow_workflow {
+    name "Preprocess read sets with nuclease"
+    script "../subworkflows/local/preprocess_reads/main.nf"
+    workflow "PREPROCESS_READS"
+    tag "subworkflows"
+    tag "subworkflows_local"
+    tag "preprocess_reads"
+
+    test("uses platform-specific quality thresholds and keeps summaries for empty read sets") {
+        setup {
+            file(outputDir).mkdirs()
+            new java.util.zip.GZIPOutputStream(file("$outputDir/q15.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                gzip.write(("@q15\n" + 'ACGT' * 15 + "\n+\n" + '0' * 60 + "\n").bytes)
+            }
+        }
+        when {
+            workflow {
+                """
+                input[0] = channel.of('ont', 'illumina').map { platform ->
+                    tuple([id: platform, platform: platform, read_set: 'input', read_structure: 'single', r1_count: 1], [file("$outputDir/q15.fastq.gz")])
+                }
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            def summaries = workflow.out.summaries.collectEntries { meta, summary ->
+                [(meta.id): new groovy.json.JsonSlurper().parse(file(summary))]
+            }
+            assertAll(
+                { assert workflow.trace.tasks().size() == 2 },
+                { assert workflow.out.reads.size() == 1 },
+                { assert workflow.out.reads[0][0] == [id: 'ont', platform: 'ont', read_set: 'input', read_structure: 'single', r1_count: 1] },
+                { assert workflow.out.reads[0][1].size() == 1 },
+                { assert new java.util.zip.GZIPInputStream(file(workflow.out.reads[0][1][0]).newInputStream()).withCloseable { it.text } == "@q15\n" + 'ACGT' * 15 + "\n+\n" + '0' * 60 + "\n" },
+                { assert summaries.keySet() == ['ont', 'illumina'] as Set },
+                { assert summaries.ont.reads_seen == 1 && summaries.ont.reads_emitted == 1 },
+                { assert summaries.illumina.reads_seen == 1 && summaries.illumina.reads_emitted == 0 },
+            )
+        }
+    }
+
+    test("streams multiple lanes in supplied order and rejects a whole pair when one mate fails") {
+        setup {
+            // Deliberately put z before a: sorting or concatenating R1 and R2 together breaks this contract.
+            [
+                'z/r1/reads.fastq.gz': [['first/1', 'I'], ['reject/1', 'I']],
+                'a/r1/reads.fastq.gz': [['last/1', 'I']],
+                'z/r2/reads.fastq.gz': [['first/2', 'I'], ['reject/2', '!']],
+                'a/r2/reads.fastq.gz': [['last/2', 'I']],
+            ].each { name, records ->
+                def target = file("$outputDir/$name")
+                target.parentFile.mkdirs()
+                new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { gzip ->
+                    gzip.write(records.collect { id, quality -> "@$id\n" + 'ACGT' * 15 + "\n+\n" + quality * 60 + "\n" }.join('').bytes)
+                }
+            }
+        }
+        when {
+            workflow {
+                """
+                input[0] = channel.of(tuple(
+                    [id: 'lanes', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2],
+                    ['z/r1', 'a/r1', 'z/r2', 'a/r2'].collect { file("$outputDir/\${it}/reads.fastq.gz") },
+                ))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.reads.size() == 1
+            def output = workflow.out.reads[0]
+            def contents = new java.util.zip.GZIPInputStream(file(output[1][0]).newInputStream()).withCloseable { it.text }
+            def summary = new groovy.json.JsonSlurper().parse(file(workflow.out.summaries[0][1]))
+            assertAll(
+                { assert workflow.trace.tasks().size() == 1 },
+                { assert output[0] == [id: 'lanes', platform: 'illumina', read_set: 'input', read_structure: 'single', r1_count: 1] },
+                { assert contents == ['first/1', 'first/2', 'last/1', 'last/2'].collect { "@$it\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + "\n" }.join('') },
+                { assert summary.reads_seen == 6 && summary.reads_emitted == 4 },
+                { assert summary.pairs_seen == 3 && summary.pairs_emitted == 2 && summary.pairs_rejected == 1 },
+            )
+        }
+    }
+
+    test("bypass preserves mixed SRA metadata and original gzip bytes without scheduling tasks") {
+        setup {
+            file(outputDir).mkdirs()
+            ['R1', 'R2', 'unpaired'].each { name ->
+                new java.util.zip.GZIPOutputStream(file("$outputDir/${name}.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                    gzip.write("@$name\nAC\n+\n!!\n".bytes)
+                }
+            }
+        }
+        when {
+            params {
+                skip_preprocessing = true
+            }
+            workflow {
+                """
+                input[0] = channel.of(tuple(
+                    [id: 'mixed-sra', platform: 'illumina', read_set: 'input', read_structure: 'mixed', r1_count: 1],
+                    ['R1', 'R2', 'unpaired'].collect { file("$outputDir/\${it}.fastq.gz") },
+                ))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.reads.size() == 1
+            def output = workflow.out.reads[0]
+            assertAll(
+                { assert workflow.trace.tasks().isEmpty() },
+                { assert workflow.out.summaries.isEmpty() },
+                { assert output[0] == [id: 'mixed-sra', platform: 'illumina', read_set: 'input', read_structure: 'mixed', r1_count: 1] },
+                { assert output[1].collect { file(it).absolutePath } == ['R1', 'R2', 'unpaired'].collect { file("$outputDir/${it}.fastq.gz").absolutePath } },
+                { assert output[1].collect { file(it).bytes.toList() } == ['R1', 'R2', 'unpaired'].collect { file("$outputDir/${it}.fastq.gz").bytes.toList() } },
+            )
+        }
+    }
+
+    test("rejects unequal grouped mate counts when preprocessing is enabled before scheduling tasks") {
+        setup {
+            file(outputDir).mkdirs()
+            ['lane1_R1', 'lane2_R1', 'lane1_R2'].each { name ->
+                new java.util.zip.GZIPOutputStream(file("$outputDir/${name}.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                    gzip.write(("@$name\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + '\n').bytes)
+                }
+            }
+        }
+        when {
+            workflow {
+                """
+                input[0] = channel.of(tuple(
+                    [id: 'unequal', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2],
+                    ['lane1_R1', 'lane2_R1', 'lane1_R2'].collect { file("$outputDir/\${it}.fastq.gz") },
+                ))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("Sample 'unequal' has inconsistent paired input metadata")
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("bypass preserves unequal grouped mate metadata and every original file in order") {
+        setup {
+            file(outputDir).mkdirs()
+            ['lane1_R1', 'lane2_R1', 'lane1_R2'].each { name ->
+                new java.util.zip.GZIPOutputStream(file("$outputDir/${name}.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                    gzip.write(("@$name\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + '\n').bytes)
+                }
+            }
+        }
+        when {
+            params {
+                skip_preprocessing = true
+            }
+            workflow {
+                """
+                input[0] = channel.of(tuple(
+                    [id: 'unequal', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2],
+                    ['lane1_R1', 'lane2_R1', 'lane1_R2'].collect { file("$outputDir/\${it}.fastq.gz") },
+                ))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.reads.size() == 1
+            def output = workflow.out.reads[0]
+            def originals = ['lane1_R1', 'lane2_R1', 'lane1_R2'].collect { file("$outputDir/${it}.fastq.gz") }
+            assertAll(
+                { assert workflow.trace.tasks().isEmpty() },
+                { assert workflow.out.summaries.isEmpty() },
+                { assert output[0] == [id: 'unequal', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2] },
+                { assert output[1].collect { file(it).absolutePath } == originals.collect { it.absolutePath } },
+                { assert output[1].collect { file(it).bytes.toList() } == originals.collect { it.bytes.toList() } },
+            )
+        }
+    }
+
+    test("passthrough retains short low-quality N-rich reads while producing a summary") {
+        setup {
+            file(outputDir).mkdirs()
+            new java.util.zip.GZIPOutputStream(file("$outputDir/rejected.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                gzip.write('@rejected\nNNNNNN\n+\n!!!!!!\n'.bytes)
+            }
+        }
+        when {
+            params {
+                preprocessing_passthrough = true
+            }
+            workflow {
+                """
+                input[0] = channel.of(tuple([id: 'passthrough', platform: 'illumina', read_set: 'input', read_structure: 'single', r1_count: 1], [file("$outputDir/rejected.fastq.gz")]))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.reads.size() == 1
+            assert workflow.out.summaries.size() == 1
+            def summary = new groovy.json.JsonSlurper().parse(file(workflow.out.summaries[0][1]))
+            assertAll(
+                { assert workflow.trace.tasks().size() == 1 },
+                { assert new java.util.zip.GZIPInputStream(file(workflow.out.reads[0][1][0]).newInputStream()).withCloseable { it.text } == '@rejected\nNNNNNN\n+\n!!!!!!\n' },
+                { assert summary.reads_seen == 1 && summary.reads_emitted == 1 && summary.reads_rejected == 0 },
+            )
+        }
+    }
+
+    test("fails when a gzip producer exits nonzero even after emitting a complete valid read") {
+        setup {
+            file(outputDir).mkdirs()
+            def target = file("$outputDir/corrupt.fastq.gz")
+            new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { gzip ->
+                gzip.write(("@valid\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + "\n").bytes)
+            }
+            // Damage the CRC, not the FASTQ payload: the producer's exit status must be checked.
+            def bytes = target.bytes
+            bytes[bytes.length - 8] = (byte) (bytes[bytes.length - 8] ^ 1)
+            target.bytes = bytes
+        }
+        when {
+            workflow {
+                """
+                input[0] = channel.of(tuple([id: 'corrupt', platform: 'ont', read_set: 'input', read_structure: 'single', r1_count: 1], [file("$outputDir/corrupt.fastq.gz")]))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').toLowerCase().contains('crc')
+        }
+    }
+
+    test("fails on malformed FASTQ admission instead of silently dropping the record") {
+        setup {
+            file(outputDir).mkdirs()
+            new java.util.zip.GZIPOutputStream(file("$outputDir/malformed.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                gzip.write('@malformed\nACGT\n+\nI\n'.bytes)
+            }
+        }
+        when {
+            workflow {
+                """
+                input[0] = channel.of(tuple([id: 'malformed', platform: 'ont', read_set: 'input', read_structure: 'single', r1_count: 1], [file("$outputDir/malformed.fastq.gz")]))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').toLowerCase().contains('quality')
+        }
+    }
+
+    test("rejects mixed SRA layouts when preprocessing is enabled before scheduling any task") {
+        setup {
+            file(outputDir).mkdirs()
+            ['R1', 'R2', 'unpaired'].each { name ->
+                new java.util.zip.GZIPOutputStream(file("$outputDir/${name}.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                    gzip.write("@$name\nAC\n+\nII\n".bytes)
+                }
+            }
+        }
+        when {
+            workflow {
+                """
+                input[0] = channel.of(tuple(
+                    [id: 'mixed-sra', platform: 'illumina', read_set: 'input', read_structure: 'mixed', r1_count: 1],
+                    ['R1', 'R2', 'unpaired'].collect { file("$outputDir/\${it}.fastq.gz") },
+                ))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n').contains("Sample 'mixed-sra' has an unsupported or mixed read layout")
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("merges fully overlapping paired reads into one read when enabled") {
+        setup {
+            file(outputDir).mkdirs()
+            def sequence = 'ACGTTGCAGATCTAGCGTACGATCGTTCAGGCTAACGTGATCGTACCTGATCGTAGCTAA'
+            def complement = [A: 'T', C: 'G', G: 'C', T: 'A']
+            def reverse = sequence.reverse().collect { complement[it] }.join('')
+            [sequence, reverse].eachWithIndex { bases, i ->
+                new java.util.zip.GZIPOutputStream(file("$outputDir/mate${i + 1}.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                    gzip.write(("@overlap/${i + 1}\n$bases\n+\n" + 'I' * bases.size() + '\n').bytes)
+                }
+            }
+        }
+        when {
+            params {
+                merge_pairs = true
+            }
+            workflow {
+                """
+                input[0] = channel.of(tuple([id: 'merged', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 1], [file("$outputDir/mate1.fastq.gz"), file("$outputDir/mate2.fastq.gz")]))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.reads.size() == 1
+            def lines = new java.util.zip.GZIPInputStream(file(workflow.out.reads[0][1][0]).newInputStream()).withCloseable { it.text.readLines() }
+            def summary = new groovy.json.JsonSlurper().parse(file(workflow.out.summaries[0][1]))
+            assertAll(
+                { assert lines.size() == 4 },
+                { assert lines[1] == 'ACGTTGCAGATCTAGCGTACGATCGTTCAGGCTAACGTGATCGTACCTGATCGTAGCTAA' },
+                { assert lines[3].size() == lines[1].size() },
+                { assert summary.reads_seen == 2 && summary.reads_emitted == 1 },
+            )
+        }
+    }
+
+    test("uses indexes built by Deacon to enrich matching reads and reject nonmatches") {
+        setup {
+            run("BUILD_DEACON_INDEX") {
+                script "../modules/local/build_deacon_index/main.nf"
+                process {
+                    """input[0] = [[observed_sha256: 'fixture', settings: [kmer_length: 31, window_size: 15]], file("\$baseDir/tests/data/deacon/reference.fa")]"""
+                }
+            }
+            file(outputDir).mkdirs()
+            new java.util.zip.GZIPOutputStream(file("$outputDir/selection.fastq.gz").newOutputStream()).withCloseable { gzip ->
+                gzip.write((file("${projectDir}/tests/data/deacon/matching.fastq").text + file("${projectDir}/tests/data/deacon/nonmatching.fastq").text).bytes)
+            }
+        }
+        when {
+            params {
+                enrich_reference = [index: [kind: 'local', path: "${projectDir}/tests/data/deacon/reference.k31w15.idx"]]
+                enrich_min_hits = 1
+            }
+            workflow {
+                """
+                input[0] = channel.of(tuple([id: 'selection', platform: 'ont', read_set: 'input', read_structure: 'single', r1_count: 1], [file("$outputDir/selection.fastq.gz")]))
+                input[1] = BUILD_DEACON_INDEX.out.indexes.map { build, index -> tuple([id: 'reference', qc_role: 'enrich'], index) }
+                """
+            }
+        }
+        then {
+            assert workflow.success
+            assert workflow.out.reads.size() == 1
+            assert workflow.out.summaries.size() == 1
+            def summary = new groovy.json.JsonSlurper().parse(file(workflow.out.summaries[0][1]))
+            assertAll(
+                { assert workflow.trace.tasks().count { it.name.contains('PREPROCESS_READS_WITH_NUCLEASE') } == 1 },
+                { assert new java.util.zip.GZIPInputStream(file(workflow.out.reads[0][1][0]).newInputStream()).withCloseable { it.text } == file("${projectDir}/tests/data/deacon/matching.fastq").text },
+                { assert summary.reads_seen == 2 && summary.reads_emitted == 1 && summary.reads_rejected == 1 },
+            )
+        }
+    }
+}

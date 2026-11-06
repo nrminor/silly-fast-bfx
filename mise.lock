@@ -8,23 +8,26 @@ backend = "cargo:bqtools"
 locked = "true"
 
 [[tools.deacon]]
-version = "0.18.0"
+version = "0.19.1"
 backend = "github:bede/deacon"
 
 [tools.deacon."platforms.linux-arm64"]
-checksum = "sha256:c3b5e9b45aa4323e541f287810eeaeca475e566a6fa27e5451b04dfded73c9d0"
-url = "https://github.com/bede/deacon/releases/download/0.18.0/deacon-aarch64-unknown-linux-gnu"
-url_api = "https://api.github.com/repos/bede/deacon/releases/assets/579515441"
+checksum = "sha256:41a201b240fd05d9c193d7202569c3acd933291c63ec4ecc2f1adf590d71a783"
+checksum_source = "mise-versions"
+url = "https://github.com/bede/deacon/releases/download/0.19.1/deacon-aarch64-unknown-linux-gnu"
+url_api = "https://api.github.com/repos/bede/deacon/releases/assets/677925561"
 
 [tools.deacon."platforms.linux-x64"]
-checksum = "sha256:b186655346e08a37a22a695cfd982fbcd38bfa8fe1a4d25a937a750bd0722875"
-url = "https://github.com/bede/deacon/releases/download/0.18.0/deacon-x86_64-unknown-linux-gnu"
-url_api = "https://api.github.com/repos/bede/deacon/releases/assets/579515442"
+checksum = "sha256:4d51067959db5e4fa90fcf4f90aa23a97dc38b8720050d42eba76b2e24bb8e12"
+checksum_source = "mise-versions"
+url = "https://github.com/bede/deacon/releases/download/0.19.1/deacon-x86_64-unknown-linux-gnu"
+url_api = "https://api.github.com/repos/bede/deacon/releases/assets/677925564"
 
 [tools.deacon."platforms.macos-arm64"]
-checksum = "sha256:2e3537e31963d64a9796c07fdc2944a2e68a5b5db64ae0f55cc3c820de26a14c"
-url = "https://github.com/bede/deacon/releases/download/0.18.0/deacon-aarch64-apple-darwin"
-url_api = "https://api.github.com/repos/bede/deacon/releases/assets/579515445"
+checksum = "sha256:fc61da27a16c15fa4434649940039850c7fdd46d4e0880026d644502ea3430b1"
+checksum_source = "mise-versions"
+url = "https://github.com/bede/deacon/releases/download/0.19.1/deacon-aarch64-apple-darwin"
+url_api = "https://api.github.com/repos/bede/deacon/releases/assets/677925562"
 
 [[tools."github:bahdotsh/wrkflw"]]
 version = "0.8.0"
@@ -44,6 +47,14 @@ url_api = "https://api.github.com/repos/bahdotsh/wrkflw/releases/assets/40184158
 checksum = "sha256:119932dc5c27e146a9ca88247a600a20054b7a243f790615057c81b5aca2bc78"
 url = "https://github.com/bahdotsh/wrkflw/releases/download/v0.8.0/wrkflw-aarch64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/bahdotsh/wrkflw/releases/assets/401841585"
+
+[[tools.nuclease]]
+version = "rev:3bca664361de2e98970fc555340520dd6f59affd"
+backend = "cargo:https://github.com/nrminor/nuclease"
+
+[tools.nuclease.options]
+bin = "nuclease"
+locked = "true"
 
 [[tools.pixi]]
 version = "0.77.1"
