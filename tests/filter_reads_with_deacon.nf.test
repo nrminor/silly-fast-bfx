@@ -99,6 +99,115 @@ nextflow_process {
         }
     }
 
+    [false, true].each { compressed ->
+        test("filters a single ${compressed ? 'gzip' : 'plain'} FASTQ") {
+            setup {
+                def source = file("${projectDir}/tests/data/deacon/matching.fastq")
+                def target = file("$outputDir/reads.fastq${compressed ? '.gz' : ''}")
+                target.parentFile.mkdirs()
+                if (compressed) {
+                    new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { it.write(source.bytes) }
+                } else {
+                    target.bytes = source.bytes
+                }
+            }
+            when {
+                process {
+                    """input[0] = [[id: 'single'], [id: 'reference-a', filter: [abs_threshold: 1, rel_threshold: 0.0, prefix_length: 0, complexity_threshold: null, deplete: false]], file("$outputDir/reads.fastq${compressed ? '.gz' : ''}"), file("\$baseDir/tests/data/deacon/reference.k31w15.idx")]"""
+                }
+            }
+            then {
+                def output = process.out.reads[0]
+                def reads = new java.util.zip.GZIPInputStream(file(output[2]).newInputStream()).text
+                def summary = new groovy.json.JsonSlurper().parse(file(output[3]))
+                assertAll(
+                    { assert process.success },
+                    { assert reads == file("${projectDir}/tests/data/deacon/matching.fastq").text },
+                    { assert summary.seqs_out == 1 },
+                    { assert output[4] == 'true' },
+                )
+            }
+        }
+    }
+
+    test("filters mixed FASTQs with colliding names and independent mates") {
+        setup {
+            def matching = file("${projectDir}/tests/data/deacon/matching.fastq").text
+            def nonmatching = file("${projectDir}/tests/data/deacon/nonmatching.fastq").text
+            [
+                ['first', matching.replace('@matching', '@pair/1'), false],
+                ['second', nonmatching.replace('@nonmatching', '@pair/2'), true],
+                ['third', matching.replace('@matching', '@other'), true],
+            ].each { dir, text, compressed ->
+                def target = file("$outputDir/$dir/reads.fastq")
+                target.parentFile.mkdirs()
+                if (compressed) {
+                    new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { it.write(text.bytes) }
+                } else {
+                    target.text = text
+                }
+            }
+        }
+        when {
+            process {
+                """input[0] = [[id: 'mixed'], [id: 'reference-a', filter: [abs_threshold: 1, rel_threshold: 0.0, prefix_length: 0, complexity_threshold: null, deplete: false]], [file("$outputDir/first/reads.fastq"), file("$outputDir/second/reads.fastq"), file("$outputDir/third/reads.fastq")], file("\$baseDir/tests/data/deacon/reference.k31w15.idx")]"""
+            }
+        }
+        then {
+            def output = process.out.reads[0]
+            def reads = new java.util.zip.GZIPInputStream(file(output[2]).newInputStream()).text
+            def records = reads.readLines().collate(4).collect { it.join('\n') + '\n' } as Set
+            def matching = file("${projectDir}/tests/data/deacon/matching.fastq").text
+            def summary = new groovy.json.JsonSlurper().parse(file(output[3]))
+            assertAll(
+                { assert process.success },
+                { assert records == [matching.replace('@matching', '@pair/1'), matching.replace('@matching', '@other')] as Set },
+                { assert reads.readLines().size() == 8 },
+                { assert summary.seqs_out == 2 },
+                { assert output[4] == 'true' },
+            )
+        }
+    }
+
+    test("reports zero hits for raw FASTQ") {
+        when {
+            process {
+                """input[0] = [[id: 'zero'], [id: 'reference-a', filter: [abs_threshold: 1, rel_threshold: 0.0, prefix_length: 0, complexity_threshold: null, deplete: false]], file("\$baseDir/tests/data/deacon/nonmatching.fastq"), file("\$baseDir/tests/data/deacon/reference.k31w15.idx")]"""
+            }
+        }
+        then {
+            def output = process.out.reads[0]
+            assertAll(
+                { assert process.success },
+                { assert new java.util.zip.GZIPInputStream(file(output[2]).newInputStream()).text.isEmpty() },
+                { assert new groovy.json.JsonSlurper().parse(file(output[3])).seqs_out == 0 },
+                { assert output[4] == 'false' },
+            )
+        }
+    }
+
+    ['malformed', 'corrupt gzip'].each { kind ->
+        test("fails on ${kind} input") {
+            setup {
+                def target = file("$outputDir/bad.fastq.gz")
+                target.parentFile.mkdirs()
+                if (kind == 'malformed') {
+                    target.text = '@bad\nACGT\n+\nI\n'
+                } else {
+                    target.bytes = [0x1f, 0x8b, 0x08, 0x00] as byte[]
+                }
+            }
+            when {
+                process {
+                    """input[0] = [[id: 'bad'], [id: 'reference-a', filter: [abs_threshold: 1, rel_threshold: 0.0, prefix_length: 0, complexity_threshold: null, deplete: false]], [file("\$baseDir/tests/data/deacon/matching.fastq"), file("$outputDir/bad.fastq.gz")], file("\$baseDir/tests/data/deacon/reference.k31w15.idx")]"""
+                }
+            }
+            then {
+                assert process.failed
+            }
+        }
+    }
+
     test("stubs zero hits while preserving the official output tuple") {
         when {
             process {

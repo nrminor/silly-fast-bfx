@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/nf-core/modules/master/modules/yaml-schema.json
 name: "filter_reads_with_deacon"
-description: Filter one CBQ read encoding against a Deacon reference specification.
+description: Filter an unpaired CBQ or one or more FASTQ files against a Deacon reference specification, treating records independently.
 keywords:
   - deacon
   - filter
@@ -16,9 +16,9 @@ input:
   - reference:
       type: map
       description: Normalized Deacon reference specification including filter settings.
-  - cbq:
+  - reads:
       type: file
-      description: CBQ read encoding.
+      description: One unpaired CBQ file or one or more plain or gzip-compressed FASTQ files.
   - index:
       type: file
       description: Deacon minimizer index.

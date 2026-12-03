@@ -2,7 +2,7 @@ process FILTER_READS_WITH_DEACON {
     tag "${meta.id}:${reference.id}"
 
     input:
-    tuple val(meta), val(reference), path(cbq), path(index)
+    tuple val(meta), val(reference), path(reads, stageAs: 'reads??????/*', arity: '1..*'), path(index)
 
     output:
     tuple val(meta), val(reference), path('*.fastq.gz', arity: '1'), path('*.summary.json'), env('HAS_READS'), emit: reads
@@ -20,17 +20,23 @@ process FILTER_READS_WITH_DEACON {
         : "--complexity-threshold ${reference.filter.complexity_threshold}"
     def deplete_arg = reference.filter.deplete ? '--deplete' : ''
     """
-    deacon filter \
-        --abs-threshold ${reference.filter.abs_threshold} \
-        --rel-threshold ${reference.filter.rel_threshold} \
-        --prefix-length ${reference.filter.prefix_length} \
-        ${complexity_arg} \
-        ${deplete_arg} \
-        --threads ${task.cpus} \
-        --output ${output} \
-        --summary ${summary} \
-        ${index} \
-        ${cbq}
+    set -euo pipefail
+    staged_reads=( reads??????/* )
+    filter_args=(
+        --abs-threshold ${reference.filter.abs_threshold}
+        --rel-threshold ${reference.filter.rel_threshold}
+        --prefix-length ${reference.filter.prefix_length}
+        ${complexity_arg}
+        ${deplete_arg}
+        --threads ${task.cpus}
+        --output ${output}
+        --summary ${summary}
+    )
+    if (( \${#staged_reads[@]} == 1 )); then
+        deacon filter "\${filter_args[@]}" ${index} "\${staged_reads[0]}"
+    else
+        gzip -cdf -- "\${staged_reads[@]}" | deacon filter "\${filter_args[@]}" ${index} -
+    fi
 
     export HAS_READS="\$(check_deacon_reads.py --summary ${summary})"
 
