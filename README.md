@@ -77,9 +77,12 @@ The params YAML names the samplesheet and declares tool-specific reference speci
 
 Set `work_dir: /scratch/my-run/work` in the params YAML to choose Nextflow's work directory without passing `-work-dir`. When omitted, it defaults to `NXF_WORK` when set, otherwise `work/` in the launch directory. This is separate from `results`, which controls the published results bundle.
 
-`bqtools.block_size` controls the CBQ virtual block size for every sample encoded for Deacon, regardless of platform. It defaults to `128K`; increase it for long reads when needed:
+Deacon receives FASTQ by default (`deacon_read_encoding: fastq`). Set `deacon_read_encoding: cbq` to use BQTools to encode each sample's read set once and reuse it across Deacon references. Both paths filter records independently, including records from paired input files. Neither path creates an intermediate FASTQ, and no Deacon filtering or CBQ encoding tasks run without active Deacon references.
+
+For the optional CBQ path, `bqtools.block_size` controls the CBQ virtual block size for every sample, regardless of platform. It defaults to `128K`; increase it for long reads when needed. Setting the block size alone does not enable CBQ:
 
 ```yaml
+deacon_read_encoding: cbq
 bqtools:
   block_size: 1M
 ```
@@ -166,7 +169,7 @@ The `docker` and `apptainer` profiles enable their respective runtimes while lea
 |---|---|
 | [nf-schema](https://nextflow-io.github.io/nf-schema/latest/) | Validates run parameters and the samplesheet before work begins. |
 | [SRACha](https://github.com/rnabioco/sracha-rs) | Validates `SRR`, `ERR`, and `DRR` accessions and acquires their FASTQs. |
-| [BQTools](https://github.com/ArcInstitute/bqtools) | Encodes each FASTQ as CBQ and concatenates multifile read sets for Deacon. |
+| [BQTools](https://github.com/ArcInstitute/bqtools) | Optionally encodes each FASTQ as CBQ and concatenates multifile read sets for Deacon. |
 | [Deacon](https://github.com/bede/deacon) | Builds minimizer indexes and produces filtered read sets. |
 | [Sylph](https://github.com/bluenote-1577/sylph) | Builds databases, creates sample sketches, and profiles selected read sets. |
 | [sylph-tax](https://github.com/bluenote-1577/sylph-tax) | Converts meaningful Sylph profiles into taxonomy summaries using explicit metadata. |

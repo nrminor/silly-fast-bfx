@@ -25,7 +25,13 @@ workflow SCREEN_READ_SETS {
         .combine(ch_deacon_gate)
         .map { meta, reads, enabled -> tuple(meta, reads) }
 
-    ENCODE_READS_WITH_BQTOOLS(ch_deacon_input_reads)
+    ch_deacon_reads_by_encoding = ch_deacon_input_reads
+        .branch { meta, reads ->
+            cbq: params.deacon_read_encoding == 'cbq'
+            fastq: true
+        }
+
+    ENCODE_READS_WITH_BQTOOLS(ch_deacon_reads_by_encoding.cbq)
 
     ch_cbqs_by_cardinality = ENCODE_READS_WITH_BQTOOLS.out.encodings
         .branch { meta, cbqs ->
@@ -35,14 +41,16 @@ workflow SCREEN_READ_SETS {
 
     CONCATENATE_CBQS_WITH_BQTOOLS(ch_cbqs_by_cardinality.multiple)
 
-    ch_deacon_encodings = ch_cbqs_by_cardinality.singleton
-        .map { meta, cbqs -> tuple(meta, cbqs.first()) }
-        .mix(CONCATENATE_CBQS_WITH_BQTOOLS.out.encodings)
+    ch_deacon_encodings = ch_deacon_reads_by_encoding.fastq
+        .mix(
+            ch_cbqs_by_cardinality.singleton,
+            CONCATENATE_CBQS_WITH_BQTOOLS.out.encodings.map { meta, cbq -> tuple(meta, [cbq]) },
+        )
 
     ch_deacon_jobs = ch_deacon_encodings
         .combine(deacon_references)
-        .map { meta, cbq, reference, index ->
-            tuple(meta, reference, cbq, index)
+        .map { meta, reads, reference, index ->
+            tuple(meta, reference, reads, index)
         }
 
     FILTER_READS_WITH_DEACON(ch_deacon_jobs)

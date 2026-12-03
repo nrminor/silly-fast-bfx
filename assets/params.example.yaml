@@ -3,7 +3,8 @@
 input: assets/samplesheet.example.csv
 results: results
 
-bqtools:
+deacon_read_encoding: fastq # Set to cbq to encode reads once per sample for Deacon.
+bqtools: # Used only when deacon_read_encoding is cbq.
   block_size: 128K
 
 skip_deacon: true

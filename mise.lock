@@ -7,10 +7,6 @@ backend = "cargo:bqtools"
 [tools.bqtools.options]
 locked = "true"
 
-[[tools."cargo:bqtools"]]
-version = "0.5.14"
-backend = "cargo:bqtools"
-
 [[tools.deacon]]
 version = "0.18.0"
 backend = "github:bede/deacon"

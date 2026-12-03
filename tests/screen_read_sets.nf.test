@@ -5,60 +5,93 @@ nextflow_workflow {
     tag "subworkflows"
     tag "subworkflows_local"
 
-    test("encodes each read set once and performs the full Deacon Cartesian product") {
-        when {
-            workflow {
-                """
-                input[0] = channel.of(
-                    tuple(
-                        [id: 'sample-a', platform: 'ont', read_set: 'input'],
-                        [file("\$baseDir/tests/data/deacon/matching.fastq")],
-                    ),
-                    tuple(
-                        [id: 'sample-b', platform: 'ont', read_set: 'input'],
-                        [file("\$baseDir/tests/data/deacon/nonmatching.fastq")],
-                    ),
-                )
-                input[1] = channel.of(
-                    tuple(
-                        [id: 'meaningful', filter: [abs_threshold: 1, rel_threshold: 0.0, prefix_length: 0, complexity_threshold: null, deplete: false]],
-                        file("\$baseDir/tests/data/deacon/reference.k31w15.idx"),
-                    ),
-                    tuple(
-                        [id: 'empty', filter: [abs_threshold: 100, rel_threshold: 0.0, prefix_length: 0, complexity_threshold: null, deplete: false]],
-                        file("\$baseDir/tests/data/deacon/reference.k31w15.idx"),
-                    ),
-                )
-                input[2] = channel.empty()
-                input[3] = channel.empty()
-                input[4] = channel.empty()
-                """
+    [null, 'cbq'].each { encoding ->
+        test("${encoding ?: 'default FASTQ'} preserves independent records across colliding lanes and the full Deacon Cartesian product") {
+            setup {
+                def matching = file("${projectDir}/tests/data/deacon/matching.fastq").text
+                def nonmatching = file("${projectDir}/tests/data/deacon/nonmatching.fastq").text
+                [
+                    'z/reads.fastq': nonmatching,
+                    'b/reads.fastq.gz': matching.replace('@matching', '@lane-b') * 2,
+                    'a/reads.fastq': matching.replace('@matching', '@lane-a'),
+                ].each { name, text ->
+                    def target = file("$outputDir/$name")
+                    target.parentFile.mkdirs()
+                    if (name.endsWith('.gz')) {
+                        new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { it.write(text.bytes) }
+                    } else {
+                        target.text = text
+                    }
+                }
             }
-        }
+            when {
+                params {
+                    if (encoding != null) {
+                        deacon_read_encoding = encoding
+                    }
+                }
+                workflow {
+                    """
+                    input[0] = channel.of(
+                        tuple(
+                            [id: 'sample-a', platform: 'ont', read_set: 'input'],
+                            [file("$outputDir/z/reads.fastq"), file("$outputDir/b/reads.fastq.gz"), file("$outputDir/a/reads.fastq")],
+                        ),
+                        tuple(
+                            [id: 'sample-b', platform: 'ont', read_set: 'input'],
+                            [file("\$baseDir/tests/data/deacon/nonmatching.fastq")],
+                        ),
+                    )
+                    input[1] = channel.of(
+                        tuple(
+                            [id: 'meaningful', filter: [abs_threshold: 1, rel_threshold: 0.0, prefix_length: 0, complexity_threshold: null, deplete: false]],
+                            file("\$baseDir/tests/data/deacon/reference.k31w15.idx"),
+                        ),
+                        tuple(
+                            [id: 'empty', filter: [abs_threshold: 100, rel_threshold: 0.0, prefix_length: 0, complexity_threshold: null, deplete: false]],
+                            file("\$baseDir/tests/data/deacon/reference.k31w15.idx"),
+                        ),
+                    )
+                    input[2] = channel.empty()
+                    input[3] = channel.empty()
+                    input[4] = channel.empty()
+                    """
+                }
+            }
 
-        then {
-            def official = workflow.out.deacon.collectEntries { meta, reference, reads, summary, has_reads ->
-                [("${meta.id}:${reference.id}".toString()): [meta: meta, reads: reads, summary: summary, has_reads: has_reads]]
+            then {
+                def official = workflow.out.deacon.collectEntries { meta, reference, reads, summary, has_reads ->
+                    [("${meta.id}:${reference.id}".toString()): [meta: meta, reads: reads, summary: summary, has_reads: has_reads]]
+                }
+                def filtered = workflow.out.filtered_reads[0]
+                def records = new java.util.zip.GZIPInputStream(file(filtered[1][0]).newInputStream()).withCloseable { it.text.readLines().collate(4) }
+                def matching = file("${projectDir}/tests/data/deacon/matching.fastq").text
+                def expected = (matching.replace('@matching', '@lane-b') * 2 + matching.replace('@matching', '@lane-a')).readLines().collate(4)
+                def summary = new groovy.json.JsonSlurper().parse(file(official['sample-a:meaningful'].summary))
+                assertAll(
+                    { assert workflow.success },
+                    { assert records.countBy { it } == expected.countBy { it } },
+                    { assert summary.seqs_in == 4 && summary.seqs_out == 3 },
+                    { assert workflow.trace.tasks().count { it.name.contains('ENCODE_READS_WITH_BQTOOLS') } == (encoding == 'cbq' ? 2 : 0) },
+                    { assert workflow.trace.tasks().count { it.name.contains('CONCATENATE_CBQS_WITH_BQTOOLS') } == (encoding == 'cbq' ? 1 : 0) },
+                    { assert workflow.trace.tasks().count { it.name.contains('FILTER_READS_WITH_DEACON') } == 4 },
+                    { assert official.keySet() == ['sample-a:meaningful', 'sample-a:empty', 'sample-b:meaningful', 'sample-b:empty'] as Set },
+                    { assert official['sample-a:meaningful'].has_reads == 'true' },
+                    { assert official.findAll { key, output -> key != 'sample-a:meaningful' }.values().every { output -> output.has_reads == 'false' } },
+                    { assert official.values().every { output -> output.meta.read_set == 'input' && !output.meta.containsKey('deacon_id') } },
+                    { assert workflow.out.filtered_reads.size() == 1 },
+                    { assert filtered[0] == [id: 'sample-a', platform: 'ont', read_set: 'deacon_filtered', deacon_id: 'meaningful'] },
+                    { assert filtered[1].collect { file(it).name } == ['sample-a.fastq.gz'] },
+                )
             }
-            def filtered = workflow.out.filtered_reads[0]
-            assertAll(
-                { assert workflow.success },
-                { assert workflow.trace.tasks().count { it.name.contains('ENCODE_READS_WITH_BQTOOLS') } == 2 },
-                { assert workflow.trace.tasks().count { it.name.contains('CONCATENATE_CBQS_WITH_BQTOOLS') } == 0 },
-                { assert workflow.trace.tasks().count { it.name.contains('FILTER_READS_WITH_DEACON') } == 4 },
-                { assert official.keySet() == ['sample-a:meaningful', 'sample-a:empty', 'sample-b:meaningful', 'sample-b:empty'] as Set },
-                { assert official['sample-a:meaningful'].has_reads == 'true' },
-                { assert official.findAll { key, output -> key != 'sample-a:meaningful' }.values().every { output -> output.has_reads == 'false' } },
-                { assert official.values().every { output -> output.meta.read_set == 'input' && !output.meta.containsKey('deacon_id') } },
-                { assert workflow.out.filtered_reads.size() == 1 },
-                { assert filtered[0] == [id: 'sample-a', platform: 'ont', read_set: 'deacon_filtered', deacon_id: 'meaningful'] },
-                { assert filtered[1].collect { file(it).name } == ['sample-a.fastq.gz'] },
-            )
         }
     }
 
     test("streams files with colliding source basenames into one filtered FASTQ") {
         when {
+            params {
+                deacon_read_encoding = 'cbq'
+            }
             workflow {
                 """
                 input[0] = channel.of(tuple(
@@ -95,6 +128,9 @@ nextflow_workflow {
 
     test("does not encode when there are no Deacon references") {
         when {
+            params {
+                deacon_read_encoding = 'cbq'
+            }
             workflow {
                 """
                 input[0] = channel.of(tuple(
