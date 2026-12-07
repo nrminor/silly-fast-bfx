@@ -41,7 +41,13 @@ class PreprocessingSchemaTest(unittest.TestCase):
             "min_read_entropy": 0,
             "adapter_preset": "none",
             "merge_pairs": False,
+            "merge_min_overlap": 10,
+            "merge_max_mismatch_rate": 0.2,
+            "merge_min_correction_delta_q": 0,
+            "quality_bins": None,
+            "sort_reads": False,
             "dedup": False,
+            "sort_memory_mib": 1024,
             "enrich_reference": None,
             "deplete_reference": None,
             "enrich_min_hits": 2,
@@ -62,6 +68,13 @@ class PreprocessingSchemaTest(unittest.TestCase):
             "min_read_entropy": 1.2,
             "adapter_preset": "illumina-nextera",
             "merge_pairs": True,
+            "dedup": True,
+            "sort_reads": True,
+            "quality_bins": 2,
+            "merge_min_overlap": 1,
+            "merge_max_mismatch_rate": 0,
+            "merge_min_correction_delta_q": 93,
+            "sort_memory_mib": 1,
             "preprocessing_passthrough": True,
             "enrich_reference": {"fasta": SOURCE},
             "deplete_reference": {"index": SOURCE},
@@ -98,11 +111,30 @@ class PreprocessingSchemaTest(unittest.TestCase):
             {"unknown": True},
             {"preprocessing": {}},
             {"preprocessing": {"min_length": 10}},
-            {"dedup": True},
+            {"merge_min_overlap": -1},
+            {"merge_min_overlap": 1.5},
+            {"merge_max_mismatch_rate": -0.01},
+            {"merge_max_mismatch_rate": 1.01},
+            {"merge_min_correction_delta_q": -1},
+            {"merge_min_correction_delta_q": 256},
+            {"merge_min_correction_delta_q": 0.5},
+            {"sort_memory_mib": 0},
+            {"sort_memory_mib": -1},
+            {"sort_memory_mib": 1.5},
+            {"quality_bins": 0},
+            {"quality_bins": 4},
+            {"quality_bins": 2.5},
+            {"quality_bins": "3"},
+            {"sort_reads": "true"},
         ):
             with self.subTest(config=config):
                 self.assert_invalid(config)
         self.assert_valid({"trim_min_quality": 93, "min_read_entropy": 2})
+        self.assert_valid({"merge_max_mismatch_rate": 1})
+        self.assert_valid({"merge_min_overlap": 0, "merge_min_correction_delta_q": 255})
+        for bins in (None, 2, 3, 5):
+            with self.subTest(bins=bins):
+                self.assert_valid({"quality_bins": bins})
 
     def test_adapter_presets(self) -> None:
         """Accept the canonical CLI values and reject invented shorthand."""
@@ -166,6 +198,10 @@ class PreprocessingSchemaTest(unittest.TestCase):
         for option in (
             {"merge_pairs": True},
             {"dedup": True},
+            {"sort_reads": True},
+            {"quality_bins": 2},
+            {"quality_bins": 3},
+            {"quality_bins": 5},
             {"trim_min_quality": 1},
             {"min_read_entropy": 0.1},
             {"adapter_preset": "illumina-nextera"},
@@ -181,6 +217,20 @@ class PreprocessingSchemaTest(unittest.TestCase):
         self.assert_valid(
             {"selection_policy": "depletion-veto", "skip_preprocessing": True}
         )
+        for mode in ("skip_preprocessing", "preprocessing_passthrough"):
+            with self.subTest(mode=mode):
+                self.assert_valid(
+                    {
+                        mode: True,
+                        "merge_min_overlap": 25,
+                        "merge_max_mismatch_rate": 0.1,
+                        "merge_min_correction_delta_q": 5,
+                        "sort_memory_mib": 1,
+                        "quality_bins": None,
+                        "sort_reads": False,
+                        "dedup": False,
+                    }
+                )
         self.assert_invalid(
             {
                 "selection_policy": "enrichment-rescue",

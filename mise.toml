@@ -24,7 +24,7 @@ uv = "0.12.5"
 "github:bahdotsh/wrkflw" = "0.8.0"
 skope = { version = "rev:c016a1fd2441ee16227f9031d636333be35bae74", bin = "skope", locked = true }
 deacon = { version = "0.19.1", bin = "deacon" }
-nuclease = { version = "rev:3bca664361de2e98970fc555340520dd6f59affd", bin = "nuclease", locked = true }
+nuclease = { version = "tag:v0.10.1", bin = "nuclease", locked = true }
 sylph = { version = "tag:v1.0.0", bin = "sylph", locked = true }
 bqtools = { version = "0.5.15", locked = "true" }
 # Keep pinned Cargo-installed project tools ahead of ambient ~/.cargo/bin tools.

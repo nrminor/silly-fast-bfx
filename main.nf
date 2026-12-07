@@ -66,10 +66,7 @@ workflow {
     }
 
     if (!params.help && !params.help_full) {
-        if (params.dedup) {
-            error 'dedup is not supported by the pinned nuclease build. Leave it false until a dedup-capable release is integrated.'
-        }
-        optional_preprocessing = params.merge_pairs || params.trim_min_quality > 0 ||
+        optional_preprocessing = params.merge_pairs || params.dedup || params.sort_reads || params.quality_bins != null || params.trim_min_quality > 0 ||
             params.min_read_entropy > 0 || params.adapter_preset != 'none' ||
             params.enrich_reference || params.deplete_reference || params.selection_policy != 'depletion-veto'
         if (params.skip_preprocessing && (optional_preprocessing || params.preprocessing_passthrough)) {

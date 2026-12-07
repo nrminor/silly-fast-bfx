@@ -37,7 +37,11 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     def trim_args = params.preprocessing_passthrough
         ? ''
         : "--trim-min-q ${params.trim_min_quality} --min-entropy ${params.min_read_entropy} --adapter-preset ${quote.call(params.adapter_preset)}"
-    def merge_arg = params.merge_pairs && meta.read_structure != 'single' ? '--merge-pairs' : ''
+    def merging = params.merge_pairs && meta.read_structure != 'single'
+    def merge_arg = merging ? "--merge-pairs --merge-min-overlap ${params.merge_min_overlap} --merge-max-mismatch-rate ${params.merge_max_mismatch_rate} --merge-min-correction-delta-q ${params.merge_min_correction_delta_q}" : ''
+    def bin_arg = params.quality_bins != null ? "--bin-qualities ${params.quality_bins}" : ''
+    def sort_arg = params.dedup ? '--dedup' : params.sort_reads ? '--sort' : ''
+    def sort_resources = sort_arg ? "--sort-memory-mib ${params.sort_memory_mib} --sort-temp-dir sort-tmp" : ''
     def enrich_args = enrich_files ? "--enrich-index ${quote.call(enrich_files[0])} --enrich-min-hits ${params.enrich_min_hits}" : ''
     def deplete_args = deplete_files ? "--deplete-index ${quote.call(deplete_files[0])} --deplete-min-hits ${params.deplete_min_hits}" : ''
     def policy_arg = (enrich_files && deplete_files) || params.selection_policy != 'depletion-veto'
@@ -46,19 +50,26 @@ process PREPROCESS_READS_WITH_NUCLEASE {
         sample: meta,
         inputs: read_files.collect { it.toString() },
         preprocessing: [
-            min_read_length: params.min_read_length,
-            max_read_ns: params.max_read_ns,
-            min_mean_quality: min_quality,
-            trim_min_quality: params.trim_min_quality,
-            min_read_entropy: params.min_read_entropy,
-            adapter_preset: params.adapter_preset,
-            merge_pairs: params.merge_pairs && meta.read_structure != 'single',
+            min_read_length: params.preprocessing_passthrough ? null : params.min_read_length,
+            max_read_ns: params.preprocessing_passthrough ? null : params.max_read_ns,
+            min_mean_quality: params.preprocessing_passthrough ? null : min_quality,
+            trim_min_quality: params.preprocessing_passthrough ? null : params.trim_min_quality,
+            min_read_entropy: params.preprocessing_passthrough ? null : params.min_read_entropy,
+            adapter_preset: params.preprocessing_passthrough ? null : params.adapter_preset,
+            merge_pairs: merging,
+            merge_min_overlap: merging ? params.merge_min_overlap : null,
+            merge_max_mismatch_rate: merging ? params.merge_max_mismatch_rate : null,
+            merge_min_correction_delta_q: merging ? params.merge_min_correction_delta_q : null,
+            quality_bins: params.quality_bins,
+            sort_reads: params.sort_reads || params.dedup,
+            dedup: params.dedup,
+            sort_memory_mib: sort_arg ? params.sort_memory_mib : null,
             preprocessing_passthrough: params.preprocessing_passthrough,
             enrich_reference: params.enrich_reference,
             deplete_reference: params.deplete_reference,
-            enrich_min_hits: params.enrich_min_hits,
-            deplete_min_hits: params.deplete_min_hits,
-            selection_policy: params.selection_policy,
+            enrich_min_hits: enrich_files ? params.enrich_min_hits : null,
+            deplete_min_hits: deplete_files ? params.deplete_min_hits : null,
+            selection_policy: enrich_files && deplete_files ? params.selection_policy : null,
         ],
     ]))
     def index_paths = (enrich_files + deplete_files).collect(quote).join(' ')
@@ -70,8 +81,10 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     cleanup() {
         for pid in \$pids; do kill "\$pid" 2>/dev/null || true; done
         rm -f input1.fq input2.fq
+        rm -rf sort-tmp
     }
     trap cleanup EXIT
+    ${sort_arg ? 'mkdir -p sort-tmp' : ''}
     mkfifo ${paired ? 'input1.fq input2.fq' : 'input1.fq'}
     ${producers}
 
@@ -79,6 +92,9 @@ process PREPROCESS_READS_WITH_NUCLEASE {
         ${quality_args} \\
         ${trim_args} \\
         ${merge_arg} \\
+        ${bin_arg} \\
+        ${sort_arg} \\
+        ${sort_resources} \\
         ${enrich_args} \\
         ${deplete_args} \\
         ${policy_arg} \\
@@ -94,7 +110,7 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     export HAS_READS
 
     NUCLEASE_VERSION="\$(nuclease --version)"
-    printf '"%s":\\n  nuclease: "%s"\\n  nuclease_expected_revision: "3bca664361de2e98970fc555340520dd6f59affd"\\n' \\
+    printf '"%s":\\n  nuclease: "%s"\\n  nuclease_expected_version: "0.10.1"\\n' \\
         '${task.process}' "\${NUCLEASE_VERSION#nuclease }" > versions.yml
     """
 

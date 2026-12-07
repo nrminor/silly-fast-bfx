@@ -34,6 +34,12 @@ By default, published results are written under `results/`:
 
 ```text
 results/
+├── preprocessing/
+│   ├── reads/<sample-id>.qc.fastq.gz
+│   └── summaries/
+│       ├── <sample-id>.qc.json
+│       ├── <sample-id>.qc.settings.json
+│       └── <sample-id>.qc.indexes.sha256
 ├── pipeline_info/
 │   ├── samplesheet.csv
 │   ├── software_versions.yml
@@ -75,7 +81,7 @@ Built indexes and databases, sample sketches, CBQ read encodings, and downloaded
 
 ### Shared preprocessing
 
-`silly-fast-bfx` performs read preprocessing with [`nuclease`](https://github.com/nrminor/nuclease), which is an all-in-one streaming preprocessor that eliminates the need to material multiple intermediate FASTQ files on disk. With provided defaults, `nuclease` validates FASTQ records and applies a minimum length of 50 bases, at most four Ns, and minimum mean quality Q20 for Illumina or Q12 for ONT. These are pipeline-owned defaults. Quality trimming, adapter trimming, entropy filtering, pair merging, enrichment, and depletion are opt-in. Malformed records fail the sample rather than being silently discarded.
+`silly-fast-bfx` performs read preprocessing with [`nuclease`](https://github.com/nrminor/nuclease) v0.10.1. With provided defaults, nuclease validates FASTQ records and applies a minimum length of 50 bases, at most four Ns, and minimum mean quality Q20 for Illumina or Q12 for ONT. These are pipeline-owned defaults. In particular, `trim_min_quality: 0` disables quality trimming rather than adopting the upstream default of 20. Adapter trimming, entropy filtering, pair merging, enrichment, depletion, quality binning, sorting, and deduplication are also opt-in. Malformed records fail the sample rather than being silently discarded; preprocessing output is gzip FASTQ, and Nextflow handles acquisition of inputs and references.
 
 ```yaml
 skip_preprocessing: false
@@ -84,14 +90,31 @@ min_read_length: 50
 max_read_ns: 4
 min_read_quality_illumina: 20
 min_read_quality_ont: 12
+adapter_preset: none
 trim_min_quality: 0
 min_read_entropy: 0
-adapter_preset: none
 merge_pairs: false
+merge_min_overlap: 10
+merge_max_mismatch_rate: 0.2
+merge_min_correction_delta_q: 0
+enrich_reference: null
+deplete_reference: null
+enrich_min_hits: 2
+deplete_min_hits: 2
+selection_policy: depletion-veto
+quality_bins: null
+sort_reads: false
 dedup: false
+sort_memory_mib: 1024
 ```
 
-Preprocessing parameters are top-level; only reference descriptors remain nested. Set `skip_preprocessing: true` to forward original files without running nuclease or producing QC summaries. Bypass rejects explicitly enabled optional operations instead of silently ignoring them. Alternatively, `preprocessing_passthrough: true` retains validation and summaries without transformations; passthrough cannot be combined with optional operations or bypass. Baseline length and quality settings may still be specified with either mode. Individual length, quality, trimming, and entropy thresholds can be disabled with zero; `max_read_ns: null` disables the N-count limit. Entropy uses nuclease's Shannon scale of 0–2, not NVD's normalized k-mer entropy. Pair merging applies only to paired inputs. Deduplication is currently unsupported and must remain false.
+Preprocessing parameters are top-level; only reference descriptors remain nested. Set `skip_preprocessing: true` to forward original files without running nuclease or producing QC summaries. Bypass rejects explicitly enabled optional operations instead of silently ignoring them. Alternatively, `preprocessing_passthrough: true` retains validation and summaries without transformations; the pipeline rejects enabled optional transforms in passthrough, unlike nuclease itself, and passthrough cannot be combined with bypass. Baseline length and quality settings may still be specified with either mode. Individual length, quality, trimming, and entropy thresholds can be disabled with zero; `max_read_ns: null` disables the N-count limit. Entropy uses nuclease's Shannon scale of 0–2, not NVD's normalized k-mer entropy.
+
+Pair merging applies only to paired inputs; single reads are unaffected, so a run can include samples with different platforms and layouts. The three `merge_*` tuning values do not enable merging. Likewise, reference hit thresholds do not enable enrichment or depletion, and `sort_memory_mib` does not enable sorting or deduplication.
+
+Set `quality_bins` to 2, 3, or 5 for lossy quality binning after QC; `null` disables it. This changes FASTQ quality values and is distinct from BINSEQ and the CBQ read encoding. Set `dedup: true` for exact post-transform sequence deduplication per sample across lanes. Paired reads are compared as ordered pairs; names and quality values are ignored, and the retained record is not guaranteed to have the best quality. Sorting and deduplication consume the full input before emitting sorted reads and can spill to a dedicated directory inside the task working directory. `sort_memory_mib` must be positive and controls a modeled sort/spill memory budget, not a process RSS limit. The task removes its spill directory on shell exit; a forced kill of the entire task can leave files requiring work-directory cleanup. Use Nextflow scratch configuration when spills should reside on node-local storage.
+
+`sort_reads: true` preserves duplicates. `dedup: true` implies sorting even when `sort_reads` is false. Neither promises input order; deduplication is not UMI-aware or alignment-based duplicate removal and can change abundance estimates.
 
 Enrichment and depletion are shared preprocessing choices, not additional named analysis read sets. Each accepts either `fasta` with optional `build` settings or a prebuilt `index`, using the same local/HTTPS source maps as other references:
 

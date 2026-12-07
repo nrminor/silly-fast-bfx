@@ -49,7 +49,7 @@ url = "https://github.com/bahdotsh/wrkflw/releases/download/v0.8.0/wrkflw-aarch6
 url_api = "https://api.github.com/repos/bahdotsh/wrkflw/releases/assets/401841585"
 
 [[tools.nuclease]]
-version = "rev:3bca664361de2e98970fc555340520dd6f59affd"
+version = "tag:v0.10.1"
 backend = "cargo:https://github.com/nrminor/nuclease"
 
 [tools.nuclease.options]

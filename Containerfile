@@ -85,9 +85,11 @@ RUN python -c "import Bio, polars, pysam" && \
     sracha --help >/dev/null && \
     skope --version && \
     deacon --version && \
-    nuclease --version && \
+    nuclease --version | grep -Fx 'nuclease 0.10.1' && \
     nuclease --help | grep -F -- --enrich-index >/dev/null && \
     nuclease --help | grep -F -- --deplete-index >/dev/null && \
+    nuclease --help | grep -F -- --dedup >/dev/null && \
+    nuclease --help | grep -F -- --bin-qualities >/dev/null && \
     sylph --version && \
     bqtools --version && \
     minimap2 --version && \

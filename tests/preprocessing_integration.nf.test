@@ -310,4 +310,62 @@ nextflow_pipeline {
             )
         }
     }
+    ['active', 'inactive', 'passthrough', 'bypass'].each { mode ->
+        test("YAML ${mode} overrides publish effective preprocessing settings") {
+            setup {
+                file(outputDir).mkdirs()
+                new java.util.zip.GZIPOutputStream(file("$outputDir/reads.fastq.gz").newOutputStream()).withCloseable {
+                    it.write(('@record\n' + 'ACGT' * 15 + '\n+\n' + 'I' * 60 + '\n').bytes)
+                }
+                file("$outputDir/samplesheet.csv").text = "sample_id,srr,platform,fastq1,fastq2\nsample,,illumina,$outputDir/reads.fastq.gz,\n"
+                file("$outputDir/options.yaml").text = """\
+input: $outputDir/samplesheet.csv
+results: $outputDir/results
+merge_min_overlap: 25
+merge_max_mismatch_rate: 0.1
+merge_min_correction_delta_q: 5
+sort_memory_mib: 1
+quality_bins: ${mode == 'active' ? 3 : 'null'}
+sort_reads: false
+dedup: ${mode == 'active'}
+preprocessing_passthrough: ${mode == 'passthrough'}
+skip_preprocessing: ${mode == 'bypass'}
+"""
+            }
+            when {
+                params {
+                    load("$outputDir/options.yaml")
+                }
+            }
+            then {
+                assert workflow.success
+                def summaryDir = file("$outputDir/results/preprocessing/summaries")
+                if (mode == 'bypass') {
+                    assert workflow.trace.tasks().every { !it.name.contains('PREPROCESS_READS_WITH_NUCLEASE') }
+                    assert !summaryDir.exists()
+                } else {
+                    def settings = new groovy.json.JsonSlurper().parse(file("$summaryDir/sample.qc.settings.json")).preprocessing
+                    assert settings.merge_pairs == false
+                    assert settings.merge_min_overlap == null
+                    assert settings.merge_max_mismatch_rate == null
+                    assert settings.merge_min_correction_delta_q == null
+                    assert settings.quality_bins == (mode == 'active' ? 3 : null)
+                    assert settings.sort_reads == (mode == 'active')
+                    assert settings.dedup == (mode == 'active')
+                    assert settings.sort_memory_mib == (mode == 'active' ? 1 : null)
+                    assert settings.enrich_min_hits == null && settings.deplete_min_hits == null
+                    assert settings.selection_policy == null
+                    assert settings.min_read_length == (mode == 'passthrough' ? null : 50)
+                    assert settings.min_mean_quality == (mode == 'passthrough' ? null : 20)
+                    if (mode == 'passthrough') {
+                        ['max_read_ns', 'trim_min_quality', 'min_read_entropy', 'adapter_preset'].each {
+                            assert settings.containsKey(it) && settings[it] == null
+                        }
+                    }
+                    def text = new java.util.zip.GZIPInputStream(file("$outputDir/results/preprocessing/reads/sample.qc.fastq.gz").newInputStream()).withCloseable { it.text }
+                    assert text == '@record\n' + 'ACGT' * 15 + '\n+\n' + (mode == 'active' ? 'B' : 'I') * 60 + '\n'
+                }
+            }
+        }
+    }
 }

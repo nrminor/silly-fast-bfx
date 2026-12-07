@@ -4,7 +4,7 @@ nextflow_pipeline {
     tag "pipeline"
     tag "validation"
 
-    test("help remains available with unavailable preprocessing options") {
+    test("help remains available with preprocessing options") {
         options '--help --dedup'
         then {
             assert workflow.success
@@ -53,18 +53,24 @@ nextflow_pipeline {
         }
     }
 
-    test("dedup is rejected even with parameter validation disabled") {
-        when {
-            params {
-                input = "/not-read.csv"
-                validate_params = false
-                dedup = true
+    ['skip_preprocessing', 'preprocessing_passthrough'].each { mode ->
+        [dedup: true, sort_reads: true, quality_bins: 2].each { option, value ->
+            test("${mode} rejects ${option} even with parameter validation disabled") {
+                setup {
+                    file(outputDir).mkdirs()
+                    file("$outputDir/conflict.yaml").text = "input: /not-read.csv\nvalidate_params: false\n${mode}: true\n${option}: ${value}\n"
+                }
+                when {
+                    params {
+                        load("$outputDir/conflict.yaml")
+                    }
+                }
+                then {
+                    assert workflow.failed
+                    assert (workflow.stdout + workflow.stderr).join('\n').contains("${mode} conflicts")
+                    assert workflow.trace.tasks().isEmpty()
+                }
             }
-        }
-        then {
-            assert workflow.failed
-            assert (workflow.stdout + workflow.stderr).join('\n').contains('dedup is not supported')
-            assert workflow.trace.tasks().isEmpty()
         }
     }
 
