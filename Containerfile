@@ -49,7 +49,6 @@ RUN pixi install --environment default --locked && \
     mkdir -p /opt/runtime/bin && \
     cp "$(mise where skope)/bin/skope" /opt/runtime/bin/skope && \
     cp "$(mise where deacon)/deacon" /opt/runtime/bin/deacon && \
-    cp "$(mise where nuclease)/bin/nuclease" /opt/runtime/bin/nuclease && \
     cp "$(mise where sylph)/bin/sylph" /opt/runtime/bin/sylph && \
     cp "$(mise where bqtools)/bin/bqtools" /opt/runtime/bin/bqtools
 

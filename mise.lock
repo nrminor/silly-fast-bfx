@@ -48,14 +48,6 @@ checksum = "sha256:119932dc5c27e146a9ca88247a600a20054b7a243f790615057c81b5aca2b
 url = "https://github.com/bahdotsh/wrkflw/releases/download/v0.8.0/wrkflw-aarch64-apple-darwin.tar.gz"
 url_api = "https://api.github.com/repos/bahdotsh/wrkflw/releases/assets/401841585"
 
-[[tools.nuclease]]
-version = "tag:v0.10.1"
-backend = "cargo:https://github.com/nrminor/nuclease"
-
-[tools.nuclease.options]
-bin = "nuclease"
-locked = "true"
-
 [[tools.pixi]]
 version = "0.77.1"
 backend = "github:prefix-dev/pixi"

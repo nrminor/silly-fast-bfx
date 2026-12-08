@@ -13,7 +13,6 @@ _.source = { path = ".mise/pixi-activate.sh", tools = true }
 
 [tool_alias]
 skope = "cargo:https://github.com/bede/skope"
-nuclease = "cargo:https://github.com/nrminor/nuclease"
 deacon = "github:bede/deacon"
 sylph = "cargo:https://github.com/bluenote-1577/sylph"
 bqtools = "cargo:bqtools"
@@ -24,7 +23,6 @@ uv = "0.12.5"
 "github:bahdotsh/wrkflw" = "0.8.0"
 skope = { version = "rev:c016a1fd2441ee16227f9031d636333be35bae74", bin = "skope", locked = true }
 deacon = { version = "0.19.1", bin = "deacon" }
-nuclease = { version = "tag:v0.10.1", bin = "nuclease", locked = true }
 sylph = { version = "tag:v1.0.0", bin = "sylph", locked = true }
 bqtools = { version = "0.5.15", locked = "true" }
 # Keep pinned Cargo-installed project tools ahead of ambient ~/.cargo/bin tools.
