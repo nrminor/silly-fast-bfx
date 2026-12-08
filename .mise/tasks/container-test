@@ -2,7 +2,7 @@
 #MISE description="Smoke-test the local process monoimage"
 set -euo pipefail
 
-docker run --rm nrminor/silly-fast-bfx:dev bash -euo pipefail -c '
+docker run --rm --platform linux/amd64 nrminor/silly-fast-bfx:dev bash -euo pipefail -c '
   python -c "import Bio, polars"
   sylph-tax --help >/dev/null
   sracha --help >/dev/null

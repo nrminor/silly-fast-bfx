@@ -38,7 +38,7 @@ python-version = "3.12"
 
 [tool.pixi.workspace]
 channels = ["conda-forge", "bioconda"]
-platforms = ["osx-arm64", "linux-64", "linux-aarch64"]
+platforms = ["osx-arm64", "linux-64"]
 requires-pixi = ">=0.77.1,<0.78"
 
 [tool.pixi.dependencies]

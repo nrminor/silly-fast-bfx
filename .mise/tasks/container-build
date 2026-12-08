@@ -2,4 +2,4 @@
 #MISE description="Build the local process monoimage"
 set -euo pipefail
 
-docker build --file Containerfile --tag nrminor/silly-fast-bfx:dev .
+docker build --platform linux/amd64 --file Containerfile --tag nrminor/silly-fast-bfx:dev .

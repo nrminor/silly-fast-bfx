@@ -225,6 +225,8 @@ mapping:
 
 ## Containers and Dependencies
 
+Supported environments are Linux x86-64 (`linux-64`) and macOS Apple Silicon (`osx-arm64`). Published containers target Linux x86-64 only. Linux ARM64 support is temporarily withdrawn pending the nuclease v0.10.1 Bioconda package and downstream validation; see [nuclease issue #2](https://github.com/nrminor/nuclease/issues/2). Upstream Linux ARM64 release binaries exist, but the Bioconda package is currently missing. The current pipeline still installs nuclease through Mise/Cargo.
+
 The `docker` and `apptainer` profiles enable their respective runtimes while leaving executor and site policy to Nextflow configuration. No runtime profile is selected automatically. `--monoimage` assigns one image to every pipeline process; that image contains the scientific tools and Python runtime, while Nextflow remains on the host. The `:dev` image is the only currently published monoimage.
 
 | Tool | Pipeline role |
