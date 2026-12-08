@@ -41,7 +41,9 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     def merge_arg = merging ? "--merge-pairs --merge-min-overlap ${params.merge_min_overlap} --merge-max-mismatch-rate ${params.merge_max_mismatch_rate} --merge-min-correction-delta-q ${params.merge_min_correction_delta_q}" : ''
     def bin_arg = params.quality_bins != null ? "--bin-qualities ${params.quality_bins}" : ''
     def sort_arg = params.dedup ? '--dedup' : params.sort_reads ? '--sort' : ''
-    def sort_resources = sort_arg ? "--sort-memory-mib ${params.sort_memory_mib} --sort-temp-dir sort-tmp" : ''
+    def sort_resources = sort_arg
+        ? "--sort-memory-mib ${params.sort_memory_mib} --sort-temp-dir sort-tmp --sort-spill-compression ${quote.call(params.sort_spill_compression)}"
+        : ''
     def enrich_args = enrich_files ? "--enrich-index ${quote.call(enrich_files[0])} --enrich-min-hits ${params.enrich_min_hits}" : ''
     def deplete_args = deplete_files ? "--deplete-index ${quote.call(deplete_files[0])} --deplete-min-hits ${params.deplete_min_hits}" : ''
     def policy_arg = (enrich_files && deplete_files) || params.selection_policy != 'depletion-veto'
@@ -64,6 +66,7 @@ process PREPROCESS_READS_WITH_NUCLEASE {
             sort_reads: params.sort_reads || params.dedup,
             dedup: params.dedup,
             sort_memory_mib: sort_arg ? params.sort_memory_mib : null,
+            sort_spill_compression: sort_arg ? params.sort_spill_compression : null,
             preprocessing_passthrough: params.preprocessing_passthrough,
             enrich_reference: params.enrich_reference,
             deplete_reference: params.deplete_reference,
@@ -110,7 +113,7 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     export HAS_READS
 
     NUCLEASE_VERSION="\$(nuclease --version)"
-    printf '"%s":\\n  nuclease: "%s"\\n  nuclease_expected_version: "0.10.1"\\n' \\
+    printf '"%s":\\n  nuclease: "%s"\\n  nuclease_expected_version: "0.13.0"\\n' \\
         '${task.process}' "\${NUCLEASE_VERSION#nuclease }" > versions.yml
     """
 

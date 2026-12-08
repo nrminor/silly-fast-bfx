@@ -26,6 +26,7 @@ quality_bins: null # Lossy quality binning: null, 2, 3, or 5 bins.
 sort_reads: false # Sort after transformations; may spill to task-local scratch.
 dedup: false # Exact post-transform sequence deduplication per sample, across lanes; implies sorting.
 sort_memory_mib: 1024 # Positive modeled sort/spill memory budget, not an RSS limit.
+sort_spill_compression: zstd # Lossless temporary-run compression: zstd, lz4, snappy, or none; does not enable sorting.
 
 deacon_read_encoding: fastq # Set to cbq to encode reads once per sample for Deacon.
 bqtools: # Used only when deacon_read_encoding is cbq.

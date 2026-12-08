@@ -40,7 +40,7 @@ RUN curl --fail --silent --show-error --location https://mise.run | \
     case "$(uname -m)" in \
         x86_64) export RUSTFLAGS="-C target-feature=+avx2" ;; \
     esac && \
-    mise install --locked
+    CARGO_BUILD_JOBS=2 mise install --locked --jobs 1
 
 COPY pyproject.toml pixi.lock uv.lock ./
 
@@ -84,11 +84,12 @@ RUN python -c "import Bio, polars, pysam" && \
     sracha --help >/dev/null && \
     skope --version && \
     deacon --version && \
-    nuclease --version | grep -Fx 'nuclease 0.10.1' && \
+    nuclease --version | grep -Fx 'nuclease 0.13.0' && \
     nuclease --help | grep -F -- --enrich-index >/dev/null && \
     nuclease --help | grep -F -- --deplete-index >/dev/null && \
     nuclease --help | grep -F -- --dedup >/dev/null && \
     nuclease --help | grep -F -- --bin-qualities >/dev/null && \
+    nuclease --help | grep -F -- --sort-spill-compression >/dev/null && \
     sylph --version && \
     bqtools --version && \
     minimap2 --version && \

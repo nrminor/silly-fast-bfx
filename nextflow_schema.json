@@ -43,6 +43,7 @@
     "quality_bins": {"type": ["integer", "null"], "enum": [null, 2, 3, 5], "default": null, "description": "Lossy quality bin count; null disables binning."},
     "sort_reads": {"type": "boolean", "default": false, "description": "Sort preprocessed reads without removing duplicates."},
     "sort_memory_mib": {"type": "integer", "minimum": 1, "default": 1024, "description": "Modeled sorting memory budget in MiB, not an RSS cap; used only for sorting or deduplication."},
+    "sort_spill_compression": {"type": "string", "enum": ["zstd", "lz4", "snappy", "none"], "default": "zstd", "description": "Lossless temporary sort-run compression; used only for sorting or deduplication. Does not change read payloads or final FASTQ compression."},
     "dedup": {"type": "boolean", "default": false, "description": "Sort and remove exact post-transform sequence duplicates within each sample. Pairs use ordered mate sequences; names and qualities do not define identity. Implies sorting."},
     "enrich_reference": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/preprocessing_reference"}], "default": null, "description": "Optional enrichment reference, supplied as a FASTA or prebuilt index descriptor."},
     "deplete_reference": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/preprocessing_reference"}], "default": null, "description": "Optional depletion reference, supplied as a FASTA or prebuilt index descriptor."},

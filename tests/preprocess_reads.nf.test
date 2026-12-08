@@ -518,8 +518,10 @@ nextflow_workflow {
         }
     }
 
-    [false, true].each { malformed ->
-        test("a 1 MiB sort budget ${malformed ? 'propagates malformed ingress failure' : 'preserves payloads'} and cleans task scratch") {
+    ['zstd', 'lz4', 'snappy', 'none', null].each { codec ->
+        def malformed = codec == null
+        def outcome = malformed ? 'propagates malformed ingress failure' : "with ${codec} spill compression preserves payloads"
+        test("a 1 MiB sort budget ${outcome} and cleans task scratch") {
             setup {
                 file(outputDir).mkdirs()
                 new java.util.zip.GZIPOutputStream(file("$outputDir/spill.fastq.gz").newOutputStream()).withCloseable { gzip ->
@@ -530,11 +532,13 @@ nextflow_workflow {
                     }
                     if (malformed) gzip.write('@truncated\nACGT\n+\n'.bytes)
                 }
+                if (!malformed) file("$outputDir/options.yaml").text = "sort_spill_compression: ${codec}\n"
             }
             when {
                 params {
                     sort_reads = true
                     sort_memory_mib = 1
+                    if (!malformed) load("$outputDir/options.yaml")
                 }
                 workflow {
                     """
@@ -556,10 +560,16 @@ nextflow_workflow {
                     // Only A/T homopolymers: do not generalize this to lexical ordering.
                     assert records.collect { it[1] } == records.collect { it[1] }.sort(false)
                     assert summary.reads_seen == 600 && summary.reads_emitted == 600
+                    assert summary.plan.drained == true
+                    def sortStage = summary.plan.stages.find { it.code == 'sort' }
+                    assert sortStage?.entered?.records == 600
+                    assert sortStage?.emitted?.records == 600
                 }
                 def commands = []
                 file("$outputDir/../work").eachFileRecurse { if (it.name == '.command.sh') commands.add(it) }
                 assert commands.size() == 1
+                def expectedCodec = codec ?: 'zstd'
+                assert (commands[0].text =~ /--sort-spill-compression\s+(?:${expectedCodec}|'${expectedCodec}'|"${expectedCodec}")\s/).find()
                 assert !new File(commands[0].parentFile, 'sort-tmp').exists()
                 assert !new File(commands[0].parentFile, 'input1.fq').exists()
                 if (malformed) assert !new File(commands[0].parentFile, 'spill.qc.json').exists()

@@ -81,7 +81,7 @@ Built indexes and databases, sample sketches, CBQ read encodings, and downloaded
 
 ### Shared preprocessing
 
-`silly-fast-bfx` performs read preprocessing with [`nuclease`](https://github.com/nrminor/nuclease) v0.10.1. With provided defaults, nuclease validates FASTQ records and applies a minimum length of 50 bases, at most four Ns, and minimum mean quality Q20 for Illumina or Q12 for ONT. These are pipeline-owned defaults. In particular, `trim_min_quality: 0` disables quality trimming rather than adopting the upstream default of 20. Adapter trimming, entropy filtering, pair merging, enrichment, depletion, quality binning, sorting, and deduplication are also opt-in. Malformed records fail the sample rather than being silently discarded; preprocessing output is gzip FASTQ, and Nextflow handles acquisition of inputs and references.
+`silly-fast-bfx` performs read preprocessing with [`nuclease`](https://github.com/nrminor/nuclease) v0.13.0. With provided defaults, nuclease validates FASTQ records and applies a minimum length of 50 bases, at most four Ns, and minimum mean quality Q20 for Illumina or Q12 for ONT. These are pipeline-owned defaults. In particular, `trim_min_quality: 0` disables quality trimming rather than adopting the upstream default of 20. Adapter trimming, entropy filtering, pair merging, enrichment, depletion, quality binning, sorting, and deduplication are also opt-in. Malformed records fail the sample rather than being silently discarded; preprocessing output is gzip FASTQ, and Nextflow handles acquisition of inputs and references.
 
 ```yaml
 skip_preprocessing: false
@@ -106,13 +106,18 @@ quality_bins: null
 sort_reads: false
 dedup: false
 sort_memory_mib: 1024
+sort_spill_compression: zstd
 ```
 
 Preprocessing parameters are top-level; only reference descriptors remain nested. Set `skip_preprocessing: true` to forward original files without running nuclease or producing QC summaries. Bypass rejects explicitly enabled optional operations instead of silently ignoring them. Alternatively, `preprocessing_passthrough: true` retains validation and summaries without transformations; the pipeline rejects enabled optional transforms in passthrough, unlike nuclease itself, and passthrough cannot be combined with bypass. Baseline length and quality settings may still be specified with either mode. Individual length, quality, trimming, and entropy thresholds can be disabled with zero; `max_read_ns: null` disables the N-count limit. Entropy uses nuclease's Shannon scale of 0–2, not NVD's normalized k-mer entropy.
 
-Pair merging applies only to paired inputs; single reads are unaffected, so a run can include samples with different platforms and layouts. The three `merge_*` tuning values do not enable merging. Likewise, reference hit thresholds do not enable enrichment or depletion, and `sort_memory_mib` does not enable sorting or deduplication.
+Pair merging applies only to paired inputs; single reads are unaffected, so a run can include samples with different platforms and layouts. The three `merge_*` tuning values do not enable merging. Likewise, reference hit thresholds do not enable enrichment or depletion, and neither `sort_memory_mib` nor `sort_spill_compression` enables sorting or deduplication.
 
-Set `quality_bins` to 2, 3, or 5 for lossy quality binning after QC; `null` disables it. This changes FASTQ quality values and is distinct from BINSEQ and the CBQ read encoding. Set `dedup: true` for exact post-transform sequence deduplication per sample across lanes. Paired reads are compared as ordered pairs; names and quality values are ignored, and the retained record is not guaranteed to have the best quality. Sorting and deduplication consume the full input before emitting sorted reads and can spill to a dedicated directory inside the task working directory. `sort_memory_mib` must be positive and controls a modeled sort/spill memory budget, not a process RSS limit. The task removes its spill directory on shell exit; a forced kill of the entire task can leave files requiring work-directory cleanup. Use Nextflow scratch configuration when spills should reside on node-local storage.
+Set `quality_bins` to 2, 3, or 5 for lossy quality binning after QC; `null` disables it. This changes FASTQ quality values and is distinct from BINSEQ and the CBQ read encoding. Set `dedup: true` for exact post-transform sequence deduplication per sample across lanes. Paired reads are compared as ordered pairs; names and quality values are ignored, and the retained record is not guaranteed to have the best quality. Sorting and deduplication consume the full input before emitting sorted reads and use a dedicated temporary directory inside the task working directory. Keep scratch available even when the reads fit the modeled memory budget. `sort_memory_mib` must be positive and controls a modeled sort/spill memory budget, not a process RSS limit. The task removes its spill directory on shell exit; a forced kill of the entire task can leave files requiring work-directory cleanup. Use Nextflow scratch configuration when spills should reside on node-local storage.
+
+`sort_spill_compression` selects lossless compression of temporary runs: `zstd` (default), `lz4`, `snappy`, or `none`. It does not change names, sequences, qualities, or the final gzip FASTQ encoding, and is inactive unless sorting or deduplication is enabled. Spill payload fields remain raw before compression; this option does not enable two-bit sequence packing. QC summaries include nuclease's per-stage counts in addition to the read totals.
+
+Input lanes are still streamed through FIFOs without intermediate FASTQs. Nuclease v0.13.0's regular split-file parallel processing is not enabled by this ingestion path; increasing the task CPU allocation alone does not activate it.
 
 `sort_reads: true` preserves duplicates. `dedup: true` implies sorting even when `sort_reads` is false. Neither promises input order; deduplication is not UMI-aware or alignment-based duplicate removal and can change abundance estimates.
 
@@ -225,7 +230,7 @@ mapping:
 
 ## Containers and Dependencies
 
-Supported environments are Linux x86-64 (`linux-64`) and macOS Apple Silicon (`osx-arm64`). Published containers target Linux x86-64 only. Linux ARM64 support is temporarily withdrawn pending the nuclease v0.10.1 Bioconda package and downstream validation; see [nuclease issue #2](https://github.com/nrminor/nuclease/issues/2). Upstream Linux ARM64 release binaries exist, but the Bioconda package is currently missing. Nuclease v0.10.1 is pinned through Bioconda in the Pixi environments, including the container runtime.
+Supported environments are Linux x86-64 (`linux-64`) and macOS Apple Silicon (`osx-arm64`). Published containers target Linux x86-64 only. Linux ARM64 remains excluded until package availability and downstream validation are confirmed; see [nuclease issue #2](https://github.com/nrminor/nuclease/issues/2). Nuclease v0.13.0 is required through Bioconda in the Pixi environments, including the container runtime.
 
 The `docker` and `apptainer` profiles enable their respective runtimes while leaving executor and site policy to Nextflow configuration. No runtime profile is selected automatically. `--monoimage` assigns one image to every pipeline process; that image contains the scientific tools and Python runtime, while Nextflow remains on the host. The `:dev` image is the only currently published monoimage.
 

@@ -325,6 +325,7 @@ merge_min_overlap: 25
 merge_max_mismatch_rate: 0.1
 merge_min_correction_delta_q: 5
 sort_memory_mib: 1
+sort_spill_compression: snappy
 quality_bins: ${mode == 'active' ? 3 : 'null'}
 sort_reads: false
 dedup: ${mode == 'active'}
@@ -353,6 +354,20 @@ skip_preprocessing: ${mode == 'bypass'}
                     assert settings.sort_reads == (mode == 'active')
                     assert settings.dedup == (mode == 'active')
                     assert settings.sort_memory_mib == (mode == 'active' ? 1 : null)
+                    assert settings.containsKey('sort_spill_compression')
+                    assert settings.sort_spill_compression == (mode == 'active' ? 'snappy' : null)
+                    def commands = []
+                    file("$outputDir/../work").eachFileRecurse {
+                        if (it.name == 'sample.qc.settings.json') commands.add(new File(it.parentFile, '.command.sh'))
+                    }
+                    assert commands.size() == 1
+                    def command = commands[0].text
+                    if (mode == 'active') {
+                        assert (command =~ /--sort-spill-compression\s+(?:snappy|'snappy'|"snappy")\s/).find()
+                    } else {
+                        assert !command.contains('--sort')
+                        assert !command.contains('--dedup')
+                    }
                     assert settings.enrich_min_hits == null && settings.deplete_min_hits == null
                     assert settings.selection_policy == null
                     assert settings.min_read_length == (mode == 'passthrough' ? null : 50)

@@ -8,11 +8,12 @@ docker run --rm --platform linux/amd64 nrminor/silly-fast-bfx:dev bash -euo pipe
   sracha --help >/dev/null
   skope --version
   deacon --version
-  nuclease --version | grep -Fx "nuclease 0.10.1"
+  nuclease --version | grep -Fx "nuclease 0.13.0"
   nuclease --help | grep -F -- --enrich-index >/dev/null
   nuclease --help | grep -F -- --deplete-index >/dev/null
   nuclease --help | grep -F -- --dedup >/dev/null
   nuclease --help | grep -F -- --bin-qualities >/dev/null
+  nuclease --help | grep -F -- --sort-spill-compression >/dev/null
   sylph --version
   bqtools --version
   alignoth --version

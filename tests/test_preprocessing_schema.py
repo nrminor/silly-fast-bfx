@@ -48,6 +48,7 @@ class PreprocessingSchemaTest(unittest.TestCase):
             "sort_reads": False,
             "dedup": False,
             "sort_memory_mib": 1024,
+            "sort_spill_compression": "zstd",
             "enrich_reference": None,
             "deplete_reference": None,
             "enrich_min_hits": 2,
@@ -152,6 +153,19 @@ class PreprocessingSchemaTest(unittest.TestCase):
                 self.assert_valid({"adapter_preset": preset})
         self.assert_invalid({"adapter_preset": "illumina"})
 
+    def test_sort_spill_compression_is_a_closed_string_enum(self) -> None:
+        """Accept exactly the supported codec names without enabling sorting."""
+        codecs = ("zstd", "lz4", "snappy", "none")
+        field = SCHEMA["properties"]["sort_spill_compression"]
+        self.assertEqual(field["type"], "string")
+        self.assertCountEqual(field["enum"], codecs)
+        for codec in codecs:
+            with self.subTest(codec=codec):
+                self.assert_valid({"sort_spill_compression": codec})
+        for invalid in ("gzip", "ZSTD", None, 1, True, ["zstd"]):
+            with self.subTest(value=invalid):
+                self.assert_invalid({"sort_spill_compression": invalid})
+
     def test_reference_shapes_and_policy(self) -> None:
         """Require exactly one source and permit builds only for FASTA."""
         for role in ("enrich_reference", "deplete_reference"):
@@ -226,6 +240,7 @@ class PreprocessingSchemaTest(unittest.TestCase):
                         "merge_max_mismatch_rate": 0.1,
                         "merge_min_correction_delta_q": 5,
                         "sort_memory_mib": 1,
+                        "sort_spill_compression": "snappy",
                         "quality_bins": None,
                         "sort_reads": False,
                         "dedup": False,
