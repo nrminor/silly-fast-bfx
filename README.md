@@ -117,7 +117,11 @@ Set `quality_bins` to 2, 3, or 5 for lossy quality binning after QC; `null` disa
 
 `sort_spill_compression` selects lossless compression of temporary runs: `zstd` (default), `lz4`, `snappy`, or `none`. It does not change names, sequences, qualities, or the final gzip FASTQ encoding, and is inactive unless sorting or deduplication is enabled. Spill payload fields remain raw before compression; this option does not enable two-bit sequence packing. QC summaries include nuclease's per-stage counts in addition to the read totals.
 
-Input lanes are still streamed through FIFOs without intermediate FASTQs. Nuclease v0.13.0's regular split-file parallel processing is not enabled by this ingestion path; increasing the task CPU allocation alone does not activate it.
+Preprocessing checks each gzip input before combining lanes. A single file per mate is linked without copying. Multiple lanes are concatenated in order, still compressed, separately for each mate. Allow extra task scratch equal to the compressed input size for multi-lane samples, in addition to any sort spills. The task removes these temporary inputs on exit.
+
+For split pairs, `PREPROCESS_READS_WITH_NUCLEASE` requests six CPUs by default: up to five threads for nuclease and one CPU for `gzip -1`, which trades larger output files for faster compression. Below five task CPUs, nuclease processes pairs serially. With one CPU, nuclease and gzip share it. Single-end, interleaved, and passthrough tasks request two CPUs by default.
+
+Tune the task in your [site configuration](#resources-and-site-configuration). A fixed `cpus` override applies to every layout. To cap paired tasks without increasing the smaller requests, use `resourceLimits` instead.
 
 `sort_reads: true` preserves duplicates. `dedup: true` implies sorting even when `sort_reads` is false. Neither promises input order; deduplication is not UMI-aware or alignment-based duplicate removal and can change abundance estimates.
 
@@ -256,6 +260,7 @@ The default local executor is laptop-first: Nextflow schedules at most 8 CPUs an
 | Samplesheet preservation, accession validation, and checksum recording | 1 | 1 GB | 1 GB | 1 hour |
 | Input/reference acquisition and reference verification | 1–4 | 2–4 GB | 20–50 GB | 4–8 hours |
 | Deacon index build | 4 | 6 GB | 50 GB | 8 hours |
+| Shared preprocessing | 2 or 6 | 8 GB | 50 GB | 8 hours |
 | Sylph database or Skope query-index build | 6 | 8 GB | 50 GB | 12 hours |
 | Read encoding, filtering, sketching, profiling, taxonomy, and querying | 1–4 | 4–6 GB | 10–50 GB | 4–8 hours |
 
@@ -270,6 +275,10 @@ executor {
 }
 
 process {
+    withName: PREPROCESS_READS_WITH_NUCLEASE {
+        resourceLimits = [cpus: 5]  // Up to four nuclease threads plus gzip.
+    }
+
     withName: BUILD_SYLPH_DATABASE {
         cpus = 8
         memory = '16 GB'

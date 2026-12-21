@@ -25,10 +25,16 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     if (params.enrich_reference && !enrich_files) error 'Missing prepared preprocessing enrich index.'
     if (params.deplete_reference && !deplete_files) error 'Missing prepared preprocessing deplete index.'
     def inputs = paired ? [read_files.take(meta.r1_count), read_files.drop(meta.r1_count)] : [read_files]
-    def producers = inputs.withIndex().collect { paths, i ->
-        "gzip -cd -- ${paths.collect(quote).join(' ')} > input${i + 1}.fq &\npids=\"\$pids \$!\""
+    // Regular files enable nuclease's split-pair workers. Keep gzip members in lane order.
+    def prepare = inputs.withIndex().collect { lanes, i ->
+        def target = "input${i + 1}.fq.gz"
+        def sources = lanes.collect(quote).join(' ')
+        lanes.size() == 1 ? "ln -s -- ${sources} ${target}" : "cat -- ${sources} > ${target}"
     }.join('\n')
-    def ingress = paired ? '--in1 input1.fq --in2 input2.fq' : "--in input1.fq ${meta.read_structure == 'interleaved' ? '--paired' : ''}"
+    def threads = Math.max(1, task.cpus - 1) // Reserve one CPU for output compression.
+    def ingress = paired
+        ? "--in1 input1.fq.gz --in2 input2.fq.gz --pipeline-threads ${threads}"
+        : "--in input1.fq.gz ${meta.read_structure == 'interleaved' ? '--paired' : ''}"
     def min_quality = meta.platform == 'illumina' ? params.min_read_quality_illumina : params.min_read_quality_ont
     def max_ns = params.max_read_ns == null ? '18446744073709551615' : params.max_read_ns
     def quality_args = params.preprocessing_passthrough
@@ -80,16 +86,10 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     def checksum_command = "python -c ${quote.call(checksum_code)} ${index_paths}"
     """
     set -euo pipefail
-    pids=''
-    cleanup() {
-        for pid in \$pids; do kill "\$pid" 2>/dev/null || true; done
-        rm -f input1.fq input2.fq
-        rm -rf sort-tmp
-    }
-    trap cleanup EXIT
+    trap 'rm -f input1.fq.gz input2.fq.gz; rm -rf sort-tmp' EXIT
+    gzip -t -- ${read_files.collect(quote).join(' ')}
+    ${prepare}
     ${sort_arg ? 'mkdir -p sort-tmp' : ''}
-    mkfifo ${paired ? 'input1.fq input2.fq' : 'input1.fq'}
-    ${producers}
 
     nuclease ${ingress} \\
         ${quality_args} \\
@@ -102,11 +102,9 @@ process PREPROCESS_READS_WITH_NUCLEASE {
         ${deplete_args} \\
         ${policy_arg} \\
         --on-invalid-input error \\
-        --out '${meta.id}.qc.fastq.gz' \\
-        --summary '${meta.id}.qc.json'
+        --summary '${meta.id}.qc.json' \\
+        | gzip -1c > '${meta.id}.qc.fastq.gz'
 
-    for pid in \$pids; do wait "\$pid"; done
-    pids=''
     printf '%s\\n' ${settings_json} > '${meta.id}.qc.settings.json'
     ${checksum_command} > '${meta.id}.qc.indexes.sha256'
     HAS_READS="\$(python -c 'import json, sys; print(str(json.load(open(sys.argv[1]))["reads_emitted"] > 0).lower())' '${meta.id}.qc.json')"

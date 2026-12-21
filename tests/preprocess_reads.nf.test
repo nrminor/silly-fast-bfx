@@ -41,7 +41,7 @@ nextflow_workflow {
         }
     }
 
-    test("streams multiple lanes in supplied order and rejects a whole pair when one mate fails") {
+    test("joins compressed lanes in supplied order and rejects a whole pair when one mate fails") {
         setup {
             // Deliberately put z before a: sorting or concatenating R1 and R2 together breaks this contract.
             [
@@ -74,8 +74,16 @@ nextflow_workflow {
             def output = workflow.out.reads[0]
             def contents = new java.util.zip.GZIPInputStream(file(output[1][0]).newInputStream()).withCloseable { it.text }
             def summary = new groovy.json.JsonSlurper().parse(file(workflow.out.summaries[0][1]))
+            def work = file(output[1][0]).parentFile
+            def command = new File(work, '.command.sh').text
             assertAll(
                 { assert workflow.trace.tasks().size() == 1 },
+                // The test profile caps the task at two CPUs, including gzip.
+                { assert command =~ /--pipeline-threads\s+1\b/ },
+                { assert !command.contains('mkfifo') },
+                { assert command.contains('| gzip -1c') },
+                { assert !new File(work, 'input1.fq.gz').exists() },
+                { assert !new File(work, 'input2.fq.gz').exists() },
                 { assert output[0] == [id: 'lanes', platform: 'illumina', read_set: 'input', read_structure: 'single', r1_count: 1] },
                 { assert contents == ['first/1', 'first/2', 'last/1', 'last/2'].collect { "@$it\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + "\n" }.join('') },
                 { assert summary.reads_seen == 6 && summary.reads_emitted == 4 },
@@ -217,14 +225,14 @@ nextflow_workflow {
         }
     }
 
-    test("fails when a gzip producer exits nonzero even after emitting a complete valid read") {
+    test("rejects a corrupt gzip checksum even when the FASTQ payload is complete") {
         setup {
             file(outputDir).mkdirs()
             def target = file("$outputDir/corrupt.fastq.gz")
             new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { gzip ->
                 gzip.write(("@valid\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + "\n").bytes)
             }
-            // Damage the CRC, not the FASTQ payload: the producer's exit status must be checked.
+            // Damage the CRC, not the FASTQ payload.
             def bytes = target.bytes
             bytes[bytes.length - 8] = (byte) (bytes[bytes.length - 8] ^ 1)
             target.bytes = bytes
@@ -240,6 +248,31 @@ nextflow_workflow {
         then {
             assert workflow.failed
             assert (workflow.stdout + workflow.stderr).join('\n').toLowerCase().contains('crc')
+        }
+    }
+
+    test("rejects a zero-byte lane that concatenation alone would silently drop") {
+        setup {
+            file(outputDir).mkdirs()
+            new java.util.zip.GZIPOutputStream(file("$outputDir/valid.fastq.gz").newOutputStream()).withCloseable {
+                it.write(("@valid\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + "\n").bytes)
+            }
+            file("$outputDir/empty.fastq.gz").text = ''
+        }
+        when {
+            workflow {
+                """
+                input[0] = channel.of(tuple(
+                    [id: 'invalid', platform: 'ont', read_set: 'input', read_structure: 'single', r1_count: 2],
+                    [file("$outputDir/valid.fastq.gz"), file("$outputDir/empty.fastq.gz")],
+                ))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n') =~ /gzip: .*empty\.fastq\.gz:/
         }
     }
 
@@ -571,7 +604,7 @@ nextflow_workflow {
                 def expectedCodec = codec ?: 'zstd'
                 assert (commands[0].text =~ /--sort-spill-compression\s+(?:${expectedCodec}|'${expectedCodec}'|"${expectedCodec}")\s/).find()
                 assert !new File(commands[0].parentFile, 'sort-tmp').exists()
-                assert !new File(commands[0].parentFile, 'input1.fq').exists()
+                assert !new File(commands[0].parentFile, 'input1.fq.gz').exists()
                 if (malformed) assert !new File(commands[0].parentFile, 'spill.qc.json').exists()
             }
         }
