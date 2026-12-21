@@ -230,7 +230,7 @@ mapping:
 
 ## Containers and Dependencies
 
-Supported environments are Linux x86-64 (`linux-64`) and macOS Apple Silicon (`osx-arm64`). Published containers target Linux x86-64 only. Linux ARM64 remains excluded until package availability and downstream validation are confirmed; see [nuclease issue #2](https://github.com/nrminor/nuclease/issues/2). Nuclease v0.13.0 is required through Bioconda in the Pixi environments, including the container runtime.
+Pixi locks Linux x86-64 (`linux-64`), Linux ARM64 (`linux-aarch64`), and macOS Apple Silicon (`osx-arm64`). All three use nuclease v0.13.0 from Bioconda. The release workflow builds one image tag for both `linux/amd64` and `linux/arm64`. The separately published `:dev` tag may only contain one architecture.
 
 The `docker` and `apptainer` profiles enable their respective runtimes while leaving executor and site policy to Nextflow configuration. No runtime profile is selected automatically. `--monoimage` assigns one image to every pipeline process; that image contains the scientific tools and Python runtime, while Nextflow remains on the host. The `:dev` image is the only currently published monoimage.
 
@@ -302,7 +302,7 @@ The real remote-accession contract test is intentionally separate from the defau
 mise run test-remote-sra
 ```
 
-Build and smoke-test the local `nrminor/silly-fast-bfx:dev` monoimage with:
+Build and smoke-test the local `nrminor/silly-fast-bfx:dev` monoimage for Docker's default platform with:
 
 ```bash
 mise run container-build

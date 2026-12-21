@@ -22,8 +22,10 @@ jobs:
 
       - name: Set up locked project tools
         uses: jdx/mise-action@v4
+        env:
+          RUSTFLAGS: "-C target-feature=+avx2"
         with:
-          version: 2026.8.6
+          version: 2026.9.11
           cache: true
           bootstrap: true
           bootstrap_skip: repos
@@ -87,15 +89,20 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build and publish Linux x86-64 monoimage
+      - name: Build and publish multi-platform monoimage
         uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Containerfile
-          platforms: linux/amd64
+          platforms: linux/amd64,linux/arm64
           push: true
           tags: |
             nrminor/silly-fast-bfx:${{ steps.release.outputs.version }}
@@ -103,7 +110,10 @@ jobs:
           labels: |
             org.opencontainers.image.version=${{ steps.release.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
-          cache-from: type=gha,scope=silly-fast-bfx-monoimage
+          cache-from: |
+            type=gha,scope=silly-fast-bfx-monoimage-X64
+            type=gha,scope=silly-fast-bfx-monoimage-ARM64
+            type=gha,scope=silly-fast-bfx-monoimage
           cache-to: type=gha,mode=max,scope=silly-fast-bfx-monoimage
           provenance: true
           sbom: true
