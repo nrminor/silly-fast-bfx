@@ -256,6 +256,48 @@ nextflow_workflow {
         }
     }
 
+    test("rejects a gzip member split across R2 lanes even when the joined stream is valid") {
+        setup {
+            file(outputDir).mkdirs()
+            ['a', 'b'].each { lane ->
+                [1, 2].each { mate ->
+                    def target = file("$outputDir/${lane}_${mate}.fastq.gz")
+                    new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { gzip ->
+                        gzip.write(("@$lane/$mate\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + '\n').bytes)
+                    }
+                }
+            }
+            // Move the boundary into the second gzip header without changing the joined bytes.
+            def first = file("$outputDir/a_2.fastq.gz")
+            def second = file("$outputDir/b_2.fastq.gz")
+            def member = second.bytes
+            first.append(Arrays.copyOfRange(member, 0, 5))
+            second.bytes = Arrays.copyOfRange(member, 5, member.length)
+        }
+        when {
+            workflow {
+                """
+                input[0] = channel.of(tuple(
+                    [id: 'split', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2],
+                    ['a_1', 'b_1', 'a_2', 'b_2'].collect { file("$outputDir/\${it}.fastq.gz") },
+                ))
+                input[1] = channel.empty()
+                """
+            }
+        }
+        then {
+            assert workflow.failed
+            assert (workflow.stdout + workflow.stderr).join('\n') =~ /gzip: .*?[ab]_2\.fastq\.gz:/
+            def commands = []
+            file("$outputDir/../work").eachFileRecurse { if (it.name == '.command.sh') commands.add(it) }
+            assert commands.size() == 1
+            def work = commands[0].parentFile
+            ['input1.fq.gz', 'input2.fq.gz', 'split.qc.fastq.gz', 'split.qc.json'].each { name ->
+                assert !new File(work, name).exists()
+            }
+        }
+    }
+
     [1, 2].each { cpus ->
         test("rejects zero-byte lanes before QC with ${cpus} task CPUs") {
             setup {
