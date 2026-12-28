@@ -44,56 +44,77 @@ nextflow_workflow {
         }
     }
 
-    test("joins compressed lanes in supplied order and rejects a whole pair when one mate fails") {
-        setup {
-            // Deliberately put z before a: sorting or concatenating R1 and R2 together breaks this contract.
-            [
-                "z/r1/sample's reads.fastq.gz": [['first/1', 'I'], ['reject/1', 'I']],
-                "a/r1/sample's reads.fastq.gz": [['last/1', 'I']],
-                "z/r2/sample's reads.fastq.gz": [['first/2', 'I'], ['reject/2', '!']],
-                "a/r2/sample's reads.fastq.gz": [['last/2', 'I']],
-            ].each { name, records ->
-                def target = file("$outputDir/$name")
-                target.parentFile.mkdirs()
-                new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { gzip ->
-                    gzip.write(records.collect { id, quality -> "@$id\n" + 'ACGT' * 15 + "\n+\n" + quality * 60 + "\n" }.join('').bytes)
+    ['default', 'stock', 'parallel', 'onescan'].each { mode ->
+        test("${mode}: joins compressed lanes in supplied order and rejects a whole pair when one mate fails") {
+            setup {
+                // Deliberately put z before a: sorting or concatenating R1 and R2 together breaks this contract.
+                [
+                    "z/r1/sample's reads.fastq.gz": [['first/1', 'I'], ['reject/1', 'I']],
+                    "a/r1/sample's reads.fastq.gz": [['last/1', 'I']],
+                    "z/r2/sample's reads.fastq.gz": [['first/2', 'I'], ['reject/2', '!']],
+                    "a/r2/sample's reads.fastq.gz": [['last/2', 'I']],
+                ].each { name, records ->
+                    def target = file("$outputDir/$name")
+                    target.parentFile.mkdirs()
+                    new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { gzip ->
+                        gzip.write(records.collect { id, quality -> "@$id\n" + 'ACGT' * 15 + "\n+\n" + quality * 60 + "\n" }.join('').bytes)
+                    }
+                }
+                if (mode != 'default') {
+                    file("$outputDir/lanes.config").text = """
+                    process {
+                        withName: 'PREPROCESS_READS_WITH_NUCLEASE' {
+                            ext.lane_prep = '${mode}'
+                            ext.verify_lanes = true
+                        }
+                    }
+                    """
                 }
             }
-        }
-        when {
-            workflow {
-                """
-                input[0] = channel.of(tuple(
-                    [id: 'lanes', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2],
-                    ['z/r1', 'a/r1', 'z/r2', 'a/r2'].collect { file("$outputDir/\${it}/sample's reads.fastq.gz") },
-                ))
-                input[1] = channel.empty()
-                """
+            when {
+                if (mode != 'default') options "-c $outputDir/lanes.config"
+                workflow {
+                    """
+                    input[0] = channel.of(tuple(
+                        [id: 'lanes', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2],
+                        ['z/r1', 'a/r1', 'z/r2', 'a/r2'].collect { file("$outputDir/\${it}/sample's reads.fastq.gz") },
+                    ))
+                    input[1] = channel.empty()
+                    """
+                }
             }
-        }
-        then {
-            assert workflow.success
-            assert workflow.out.reads.size() == 1
-            def output = workflow.out.reads[0]
-            def contents = new java.util.zip.GZIPInputStream(file(output[1][0]).newInputStream()).withCloseable { it.text }
-            def summary = new groovy.json.JsonSlurper().parse(file(workflow.out.summaries[0][1]))
-            def work = file(output[1][0]).parentFile
-            def command = new File(work, '.command.sh').text
-            assertAll(
-                { assert workflow.trace.tasks().size() == 1 },
-                // The test profile caps the task at two CPUs, including gzip.
-                { assert command.contains("printf '%s\\0'") },
-                { assert command.contains('xargs -0 -n 1 -P 2 gzip -t --') },
-                { assert command =~ /--pipeline-threads\s+1\b/ },
-                { assert !command.contains('mkfifo') },
-                { assert command.contains('| gzip -1c') },
-                { assert !new File(work, 'input1.fq.gz').exists() },
-                { assert !new File(work, 'input2.fq.gz').exists() },
-                { assert output[0] == [id: 'lanes', platform: 'illumina', read_set: 'input', read_structure: 'single', r1_count: 1] },
-                { assert contents == ['first/1', 'first/2', 'last/1', 'last/2'].collect { "@$it\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + "\n" }.join('') },
-                { assert summary.reads_seen == 6 && summary.reads_emitted == 4 },
-                { assert summary.pairs_seen == 3 && summary.pairs_emitted == 2 && summary.pairs_rejected == 1 },
-            )
+            then {
+                assert workflow.success
+                assert workflow.out.reads.size() == 1
+                def output = workflow.out.reads[0]
+                def contents = new java.util.zip.GZIPInputStream(file(output[1][0]).newInputStream()).withCloseable { it.text }
+                def summary = new groovy.json.JsonSlurper().parse(file(workflow.out.summaries[0][1]))
+                def work = file(output[1][0]).parentFile
+                def command = new File(work, '.command.sh').text
+                if (mode == 'onescan') {
+                    assert command.contains('prepare_nuclease_lanes.py --cpus 2 --r1-count 2 --verify')
+                    assert new File(work, '.command.err').text.contains('"event": "checked"')
+                } else if (mode == 'stock') {
+                    assert command.contains('gzip -t -- ')
+                    assert !command.contains('xargs')
+                } else {
+                    assert command.contains("printf '%s\\0'")
+                    assert command.contains('xargs -0 -n 1 -P 2 gzip -t --')
+                }
+                if (mode != 'default') assert new File(work, '.command.err').text.contains("lane_prep=${mode} real=")
+                assertAll(
+                    { assert workflow.trace.tasks().size() == 1 },
+                    { assert command =~ /--pipeline-threads\s+1\b/ },
+                    { assert !command.contains('mkfifo') },
+                    { assert command.contains('| gzip -1c') },
+                    { assert !new File(work, 'input1.fq.gz').exists() },
+                    { assert !new File(work, 'input2.fq.gz').exists() },
+                    { assert output[0] == [id: 'lanes', platform: 'illumina', read_set: 'input', read_structure: 'single', r1_count: 1] },
+                    { assert contents == ['first/1', 'first/2', 'last/1', 'last/2'].collect { "@$it\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + "\n" }.join('') },
+                    { assert summary.reads_seen == 6 && summary.reads_emitted == 4 },
+                    { assert summary.pairs_seen == 3 && summary.pairs_emitted == 2 && summary.pairs_rejected == 1 },
+                )
+            }
         }
     }
 
@@ -256,44 +277,58 @@ nextflow_workflow {
         }
     }
 
-    test("rejects a gzip member split across R2 lanes even when the joined stream is valid") {
-        setup {
-            file(outputDir).mkdirs()
-            ['a', 'b'].each { lane ->
-                [1, 2].each { mate ->
-                    def target = file("$outputDir/${lane}_${mate}.fastq.gz")
-                    new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { gzip ->
-                        gzip.write(("@$lane/$mate\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + '\n').bytes)
+    ['default', 'onescan'].each { mode ->
+        test("${mode}: rejects a gzip member split across R2 lanes even when the joined stream is valid") {
+            setup {
+                file(outputDir).mkdirs()
+                ['a', 'b'].each { lane ->
+                    [1, 2].each { mate ->
+                        def target = file("$outputDir/${lane}_${mate}.fastq.gz")
+                        new java.util.zip.GZIPOutputStream(target.newOutputStream()).withCloseable { gzip ->
+                            gzip.write(("@$lane/$mate\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + '\n').bytes)
+                        }
                     }
                 }
+                // Move the boundary into the second gzip header without changing the joined bytes.
+                def first = file("$outputDir/a_2.fastq.gz")
+                def second = file("$outputDir/b_2.fastq.gz")
+                def member = second.bytes
+                first.append(Arrays.copyOfRange(member, 0, 5))
+                second.bytes = Arrays.copyOfRange(member, 5, member.length)
+                if (mode != 'default') {
+                    file("$outputDir/lanes.config").text = """
+                    process {
+                        withName: 'PREPROCESS_READS_WITH_NUCLEASE' {
+                            ext.lane_prep = '${mode}'
+                            ext.verify_lanes = true
+                        }
+                    }
+                    """
+                }
             }
-            // Move the boundary into the second gzip header without changing the joined bytes.
-            def first = file("$outputDir/a_2.fastq.gz")
-            def second = file("$outputDir/b_2.fastq.gz")
-            def member = second.bytes
-            first.append(Arrays.copyOfRange(member, 0, 5))
-            second.bytes = Arrays.copyOfRange(member, 5, member.length)
-        }
-        when {
-            workflow {
-                """
-                input[0] = channel.of(tuple(
-                    [id: 'split', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2],
-                    ['a_1', 'b_1', 'a_2', 'b_2'].collect { file("$outputDir/\${it}.fastq.gz") },
-                ))
-                input[1] = channel.empty()
-                """
+            when {
+                if (mode != 'default') options "-c $outputDir/lanes.config"
+                workflow {
+                    """
+                    input[0] = channel.of(tuple(
+                        [id: 'split', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2],
+                        ['a_1', 'b_1', 'a_2', 'b_2'].collect { file("$outputDir/\${it}.fastq.gz") },
+                    ))
+                    input[1] = channel.empty()
+                    """
+                }
             }
-        }
-        then {
-            assert workflow.failed
-            assert (workflow.stdout + workflow.stderr).join('\n') =~ /gzip: .*?[ab]_2\.fastq\.gz:/
-            def commands = []
-            file("$outputDir/../work").eachFileRecurse { if (it.name == '.command.sh') commands.add(it) }
-            assert commands.size() == 1
-            def work = commands[0].parentFile
-            ['input1.fq.gz', 'input2.fq.gz', 'split.qc.fastq.gz', 'split.qc.json'].each { name ->
-                assert !new File(work, name).exists()
+            then {
+                assert workflow.failed
+                assert (workflow.stdout + workflow.stderr).join('\n') =~ /gzip: .*?[ab]_2\.fastq\.gz:/
+                def commands = []
+                file("$outputDir/../work").eachFileRecurse { if (it.name == '.command.sh') commands.add(it) }
+                assert commands.size() == 1
+                if (mode == 'onescan') assert commands[0].text.contains('prepare_nuclease_lanes.py')
+                def work = commands[0].parentFile
+                ['input1.fq.gz', 'input2.fq.gz', 'split.qc.fastq.gz', 'split.qc.json'].each { name ->
+                    assert !new File(work, name).exists()
+                }
             }
         }
     }

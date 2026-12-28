@@ -36,6 +36,21 @@ process PREPROCESS_READS_WITH_NUCLEASE {
         def sources = lanes.collect(quote).join(' ')
         lanes.size() == 1 ? "ln -s -- ${sources} ${target}" : "cat -- ${sources} > ${target}"
     }.join('\n')
+    def mode = task.ext.lane_prep
+    if (mode != null && !(mode in ['stock', 'parallel', 'onescan'])) {
+        error "Unknown lane preparation mode: ${mode}"
+    }
+    // Unconfigured tasks keep parallel validation and ordered concatenation.
+    def lanePrep = "${validate}\n${prepare}"
+    if (mode && paired && meta.r1_count > 1 && task.cpus >= 2) {
+        if (mode == 'stock') {
+            lanePrep = "gzip -t -- ${paths}\n${prepare}"
+        } else if (mode == 'onescan') {
+            def verify = task.ext.verify_lanes ? '--verify' : ''
+            lanePrep = "prepare_nuclease_lanes.py --cpus ${task.cpus} --r1-count ${meta.r1_count} ${verify} -- ${paths}"
+        }
+        lanePrep = "TIMEFORMAT='lane_prep=${mode} real=%3R user=%3U sys=%3S'\ntime {\n${lanePrep}\n}"
+    }
     def threads = Math.max(1, task.cpus - 1) // Reserve one CPU for output compression.
     def ingress = paired
         ? "--in1 input1.fq.gz --in2 input2.fq.gz --pipeline-threads ${threads}"
@@ -92,8 +107,7 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     """
     set -euo pipefail
     trap 'rm -f input1.fq.gz input2.fq.gz; rm -rf sort-tmp' EXIT
-    ${validate}
-    ${prepare}
+    ${lanePrep}
     ${sort_arg ? 'mkdir -p sort-tmp' : ''}
 
     nuclease ${ingress} \\
