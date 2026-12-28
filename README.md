@@ -119,7 +119,7 @@ Set `quality_bins` to 2, 3, or 5 for lossy quality binning after QC; `null` disa
 
 Preprocessing checks each gzip input before combining lanes. With multiple files and CPUs, checks run in parallel up to the task CPU count. Any failed check stops the task; errors may appear out of order. A single file per mate is linked without copying. Multiple lanes are concatenated in order, still compressed, separately for each mate. Allow extra task scratch equal to the compressed input size for multi-lane samples, in addition to any sort spills. The task removes these temporary inputs on exit.
 
-For split pairs, `PREPROCESS_READS_WITH_NUCLEASE` requests six CPUs by default: up to five threads for nuclease and one CPU for `gzip -1`, which trades larger output files for faster compression. Below five task CPUs, nuclease processes pairs serially. With one CPU, nuclease and gzip share it. Single-end, interleaved, and passthrough tasks request two CPUs by default.
+For split pairs, `PREPROCESS_READS_WITH_NUCLEASE` requests seven CPUs by default: up to six threads for nuclease and one CPU for `gzip -1`, which trades larger output files for faster compression. Below five task CPUs, nuclease processes pairs serially. With one CPU, nuclease and gzip share it. Single-end, interleaved, and passthrough tasks request two CPUs by default.
 
 Tune the task in your [site configuration](#resources-and-site-configuration). A fixed `cpus` override applies to every layout. To cap paired tasks without increasing the smaller requests, use `resourceLimits` instead.
 
