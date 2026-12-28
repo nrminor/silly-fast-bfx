@@ -19,11 +19,16 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     if (!(meta.read_structure in ['single', 'paired', 'interleaved'])) {
         error "Sample '${meta.id}' has an unsupported or mixed read layout. Preprocessing requires single reads or complete pairs; split mixed inputs into separate samples or use skip_preprocessing."
     }
+    if (!read_files) error "Sample '${meta.id}' has no input read files."
     if (paired && (meta.r1_count < 1 || read_files.size() != 2 * meta.r1_count)) {
         error "Sample '${meta.id}' has inconsistent paired input metadata."
     }
     if (params.enrich_reference && !enrich_files) error 'Missing prepared preprocessing enrich index.'
     if (params.deplete_reference && !deplete_files) error 'Missing prepared preprocessing deplete index.'
+    def paths = read_files.collect(quote).join(' ')
+    def validate = read_files.size() > 1 && task.cpus > 1
+        ? "printf '%s\\0' ${paths} | xargs -0 -n 1 -P ${task.cpus} gzip -t --"
+        : "gzip -t -- ${paths}"
     def inputs = paired ? [read_files.take(meta.r1_count), read_files.drop(meta.r1_count)] : [read_files]
     // Regular files enable nuclease's split-pair workers. Keep gzip members in lane order.
     def prepare = inputs.withIndex().collect { lanes, i ->
@@ -87,7 +92,7 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     """
     set -euo pipefail
     trap 'rm -f input1.fq.gz input2.fq.gz; rm -rf sort-tmp' EXIT
-    gzip -t -- ${read_files.collect(quote).join(' ')}
+    ${validate}
     ${prepare}
     ${sort_arg ? 'mkdir -p sort-tmp' : ''}
 

@@ -117,7 +117,7 @@ Set `quality_bins` to 2, 3, or 5 for lossy quality binning after QC; `null` disa
 
 `sort_spill_compression` selects lossless compression of temporary runs: `zstd` (default), `lz4`, `snappy`, or `none`. It does not change names, sequences, qualities, or the final gzip FASTQ encoding, and is inactive unless sorting or deduplication is enabled. Spill payload fields remain raw before compression; this option does not enable two-bit sequence packing. QC summaries include nuclease's per-stage counts in addition to the read totals.
 
-Preprocessing checks each gzip input before combining lanes. A single file per mate is linked without copying. Multiple lanes are concatenated in order, still compressed, separately for each mate. Allow extra task scratch equal to the compressed input size for multi-lane samples, in addition to any sort spills. The task removes these temporary inputs on exit.
+Preprocessing checks each gzip input before combining lanes. With multiple files and CPUs, checks run in parallel up to the task CPU count. Any failed check stops the task; errors may appear out of order. A single file per mate is linked without copying. Multiple lanes are concatenated in order, still compressed, separately for each mate. Allow extra task scratch equal to the compressed input size for multi-lane samples, in addition to any sort spills. The task removes these temporary inputs on exit.
 
 For split pairs, `PREPROCESS_READS_WITH_NUCLEASE` requests six CPUs by default: up to five threads for nuclease and one CPU for `gzip -1`, which trades larger output files for faster compression. Below five task CPUs, nuclease processes pairs serially. With one CPU, nuclease and gzip share it. Single-end, interleaved, and passthrough tasks request two CPUs by default.
 
