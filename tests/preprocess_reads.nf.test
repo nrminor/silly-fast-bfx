@@ -25,6 +25,9 @@ nextflow_workflow {
         }
         then {
             assert workflow.success
+            def command = new File(file(workflow.out.summaries[0][1]).parentFile, '.command.sh').text
+            assert command.contains('gzip -t -- ')
+            assert !command.contains('xargs')
             def summaries = workflow.out.summaries.collectEntries { meta, summary ->
                 [(meta.id): new groovy.json.JsonSlurper().parse(file(summary))]
             }
@@ -45,10 +48,10 @@ nextflow_workflow {
         setup {
             // Deliberately put z before a: sorting or concatenating R1 and R2 together breaks this contract.
             [
-                'z/r1/reads.fastq.gz': [['first/1', 'I'], ['reject/1', 'I']],
-                'a/r1/reads.fastq.gz': [['last/1', 'I']],
-                'z/r2/reads.fastq.gz': [['first/2', 'I'], ['reject/2', '!']],
-                'a/r2/reads.fastq.gz': [['last/2', 'I']],
+                "z/r1/sample's reads.fastq.gz": [['first/1', 'I'], ['reject/1', 'I']],
+                "a/r1/sample's reads.fastq.gz": [['last/1', 'I']],
+                "z/r2/sample's reads.fastq.gz": [['first/2', 'I'], ['reject/2', '!']],
+                "a/r2/sample's reads.fastq.gz": [['last/2', 'I']],
             ].each { name, records ->
                 def target = file("$outputDir/$name")
                 target.parentFile.mkdirs()
@@ -62,7 +65,7 @@ nextflow_workflow {
                 """
                 input[0] = channel.of(tuple(
                     [id: 'lanes', platform: 'illumina', read_set: 'input', read_structure: 'paired', r1_count: 2],
-                    ['z/r1', 'a/r1', 'z/r2', 'a/r2'].collect { file("$outputDir/\${it}/reads.fastq.gz") },
+                    ['z/r1', 'a/r1', 'z/r2', 'a/r2'].collect { file("$outputDir/\${it}/sample's reads.fastq.gz") },
                 ))
                 input[1] = channel.empty()
                 """
@@ -79,6 +82,8 @@ nextflow_workflow {
             assertAll(
                 { assert workflow.trace.tasks().size() == 1 },
                 // The test profile caps the task at two CPUs, including gzip.
+                { assert command.contains("printf '%s\\0'") },
+                { assert command.contains('xargs -0 -n 1 -P 2 gzip -t --') },
                 { assert command =~ /--pipeline-threads\s+1\b/ },
                 { assert !command.contains('mkfifo') },
                 { assert command.contains('| gzip -1c') },
@@ -251,28 +256,47 @@ nextflow_workflow {
         }
     }
 
-    test("rejects a zero-byte lane that concatenation alone would silently drop") {
-        setup {
-            file(outputDir).mkdirs()
-            new java.util.zip.GZIPOutputStream(file("$outputDir/valid.fastq.gz").newOutputStream()).withCloseable {
-                it.write(("@valid\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + "\n").bytes)
+    [1, 2].each { cpus ->
+        test("rejects zero-byte lanes before QC with ${cpus} task CPUs") {
+            setup {
+                file(outputDir).mkdirs()
+                if (cpus == 1) {
+                    file("$outputDir/one-cpu.config").text = "process { withName: 'PREPROCESS_READS_WITH_NUCLEASE' { cpus = 1 } }"
+                }
+                new java.util.zip.GZIPOutputStream(file("$outputDir/valid.fastq.gz").newOutputStream()).withCloseable {
+                    it.write(("@valid\n" + 'ACGT' * 15 + "\n+\n" + 'I' * 60 + "\n").bytes)
+                }
+                file("$outputDir/empty.fastq.gz").text = ''
+                file("$outputDir/also-empty.fastq.gz").text = ''
             }
-            file("$outputDir/empty.fastq.gz").text = ''
-        }
-        when {
-            workflow {
-                """
-                input[0] = channel.of(tuple(
-                    [id: 'invalid', platform: 'ont', read_set: 'input', read_structure: 'single', r1_count: 2],
-                    [file("$outputDir/valid.fastq.gz"), file("$outputDir/empty.fastq.gz")],
-                ))
-                input[1] = channel.empty()
-                """
+            when {
+                if (cpus == 1) options "-c $outputDir/one-cpu.config"
+                workflow {
+                    """
+                    input[0] = channel.of(tuple(
+                        [id: 'invalid', platform: 'ont', read_set: 'input', read_structure: 'single', r1_count: 3],
+                        ['valid', 'empty', 'also-empty'].collect { file("$outputDir/\${it}.fastq.gz") },
+                    ))
+                    input[1] = channel.empty()
+                    """
+                }
             }
-        }
-        then {
-            assert workflow.failed
-            assert (workflow.stdout + workflow.stderr).join('\n') =~ /gzip: .*empty\.fastq\.gz:/
+            then {
+                assert workflow.failed
+                assert (workflow.stdout + workflow.stderr).join('\n') =~ /gzip: .*empty\.fastq\.gz:/
+                def commands = []
+                file("$outputDir/../work").eachFileRecurse { if (it.name == '.command.sh') commands.add(it) }
+                assert commands.size() == 1
+                def command = commands[0].text
+                if (cpus == 1) {
+                    assert command.contains('gzip -t -- ')
+                    assert !command.contains('xargs')
+                } else {
+                    assert command.contains('xargs -0 -n 1 -P 2 gzip -t --')
+                }
+                assert !new File(commands[0].parentFile, 'invalid.qc.fastq.gz').exists()
+                assert !new File(commands[0].parentFile, 'invalid.qc.json').exists()
+            }
         }
     }
 
