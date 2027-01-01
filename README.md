@@ -81,7 +81,7 @@ Built indexes and databases, sample sketches, CBQ read encodings, and downloaded
 
 ### Shared preprocessing
 
-`silly-fast-bfx` performs read preprocessing with [`nuclease`](https://github.com/nrminor/nuclease) v0.13.0. With provided defaults, nuclease validates FASTQ records and applies a minimum length of 50 bases, at most four Ns, and minimum mean quality Q20 for Illumina or Q12 for ONT. These are pipeline-owned defaults. In particular, `trim_min_quality: 0` disables quality trimming rather than adopting the upstream default of 20. Adapter trimming, entropy filtering, pair merging, enrichment, depletion, quality binning, sorting, and deduplication are also opt-in. Malformed records fail the sample rather than being silently discarded; preprocessing output is gzip FASTQ, and Nextflow handles acquisition of inputs and references.
+`silly-fast-bfx` performs read preprocessing with [`nuclease`](https://github.com/nrminor/nuclease) v0.13.1. With provided defaults, nuclease validates FASTQ records and applies a minimum length of 50 bases, at most four Ns, and minimum mean quality Q20 for Illumina or Q12 for ONT. These are pipeline-owned defaults. In particular, `trim_min_quality: 0` disables quality trimming rather than adopting the upstream default of 20. Adapter trimming, entropy filtering, pair merging, enrichment, depletion, quality binning, sorting, and deduplication are also opt-in. Malformed records fail the sample rather than being silently discarded; preprocessing output is gzip FASTQ, and Nextflow handles acquisition of inputs and references.
 
 ```yaml
 skip_preprocessing: false
@@ -234,7 +234,7 @@ mapping:
 
 ## Containers and Dependencies
 
-Pixi locks Linux x86-64 (`linux-64`), Linux ARM64 (`linux-aarch64`), and macOS Apple Silicon (`osx-arm64`). All three use nuclease v0.13.0 from Bioconda. The release workflow builds one image tag for both `linux/amd64` and `linux/arm64`. The separately published `:dev` tag may only contain one architecture.
+Pixi locks Linux x86-64 (`linux-64`), Linux ARM64 (`linux-aarch64`), and macOS Apple Silicon (`osx-arm64`). All three use nuclease v0.13.1 from Bioconda. The release workflow builds one image tag for both `linux/amd64` and `linux/arm64`. The separately published `:dev` tag may only contain one architecture.
 
 The `docker` and `apptainer` profiles enable their respective runtimes while leaving executor and site policy to Nextflow configuration. No runtime profile is selected automatically. `--monoimage` assigns one image to every pipeline process; that image contains the scientific tools and Python runtime, while Nextflow remains on the host. The `:dev` image is the only currently published monoimage.
 

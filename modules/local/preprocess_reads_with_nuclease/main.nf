@@ -130,7 +130,7 @@ process PREPROCESS_READS_WITH_NUCLEASE {
     export HAS_READS
 
     NUCLEASE_VERSION="\$(nuclease --version)"
-    printf '"%s":\\n  nuclease: "%s"\\n  nuclease_expected_version: "0.13.0"\\n' \\
+    printf '"%s":\\n  nuclease: "%s"\\n  nuclease_expected_version: "0.13.1"\\n' \\
         '${task.process}' "\${NUCLEASE_VERSION#nuclease }" > versions.yml
     """
 

@@ -42,7 +42,7 @@ platforms = ["osx-arm64", "linux-64", "linux-aarch64"]
 requires-pixi = ">=0.77.1,<0.78"
 
 [tool.pixi.dependencies]
-nuclease = "==0.13.0"
+nuclease = "==0.13.1"
 python = "3.12.*"
 sylph-tax = "==1.9.1"
 sracha = "==0.5.0"

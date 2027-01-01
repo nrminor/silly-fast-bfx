@@ -30,7 +30,7 @@ environments:
       - conda: https://conda.anaconda.org/bioconda/linux-64/htslib-1.24-ha79157c_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-64/k8-1.2-he8db53b_6.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-64/minimap2-2.30-h577a1d6_0.tar.bz2
-      - conda: https://conda.anaconda.org/bioconda/linux-64/nuclease-0.13.0-hfa8f182_0.conda
+      - conda: https://conda.anaconda.org/bioconda/linux-64/nuclease-0.13.1-hfa8f182_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-64/samtools-1.22.1-h96c455f_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-64/sracha-0.5.0-h54198d6_0.conda
       - conda: https://conda.anaconda.org/bioconda/noarch/krona-2.8.1-pl5321hdfd78af_1.tar.bz2
@@ -103,7 +103,7 @@ environments:
       - conda: https://conda.anaconda.org/bioconda/linux-aarch64/htslib-1.22.1-h7068f72_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-aarch64/k8-1.2-h1e84f2d_6.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-aarch64/minimap2-2.30-h0cbc5ad_0.tar.bz2
-      - conda: https://conda.anaconda.org/bioconda/linux-aarch64/nuclease-0.13.0-hb05d258_0.conda
+      - conda: https://conda.anaconda.org/bioconda/linux-aarch64/nuclease-0.13.1-hb05d258_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-aarch64/samtools-1.22.1-h0b41a95_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-aarch64/sracha-0.5.0-h389c417_0.conda
       - conda: https://conda.anaconda.org/bioconda/noarch/krona-2.8.1-pl5321hdfd78af_1.tar.bz2
@@ -171,7 +171,7 @@ environments:
       - conda: https://conda.anaconda.org/bioconda/osx-arm64/htslib-1.22.1-hfcd771d_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/osx-arm64/k8-1.2-hda5e58c_6.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/osx-arm64/minimap2-2.30-hba9b596_0.tar.bz2
-      - conda: https://conda.anaconda.org/bioconda/osx-arm64/nuclease-0.13.0-hfc06a8d_0.conda
+      - conda: https://conda.anaconda.org/bioconda/osx-arm64/nuclease-0.13.1-hfc06a8d_0.conda
       - conda: https://conda.anaconda.org/bioconda/osx-arm64/samtools-1.22.1-h267f7b9_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/osx-arm64/sracha-0.5.0-h1a4e967_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.7.22-hbd8a1cb_0.conda
@@ -242,7 +242,7 @@ environments:
       - conda: https://conda.anaconda.org/bioconda/linux-64/htslib-1.24-ha79157c_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-64/k8-1.2-he8db53b_6.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-64/minimap2-2.30-h577a1d6_0.tar.bz2
-      - conda: https://conda.anaconda.org/bioconda/linux-64/nuclease-0.13.0-hfa8f182_0.conda
+      - conda: https://conda.anaconda.org/bioconda/linux-64/nuclease-0.13.1-hfa8f182_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-64/samtools-1.22.1-h96c455f_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-64/sracha-0.5.0-h54198d6_0.conda
       - conda: https://conda.anaconda.org/bioconda/noarch/krona-2.8.1-pl5321hdfd78af_1.tar.bz2
@@ -436,7 +436,7 @@ environments:
       - conda: https://conda.anaconda.org/bioconda/linux-aarch64/htslib-1.22.1-h7068f72_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-aarch64/k8-1.2-h1e84f2d_6.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-aarch64/minimap2-2.30-h0cbc5ad_0.tar.bz2
-      - conda: https://conda.anaconda.org/bioconda/linux-aarch64/nuclease-0.13.0-hb05d258_0.conda
+      - conda: https://conda.anaconda.org/bioconda/linux-aarch64/nuclease-0.13.1-hb05d258_0.conda
       - conda: https://conda.anaconda.org/bioconda/linux-aarch64/samtools-1.22.1-h0b41a95_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/linux-aarch64/sracha-0.5.0-h389c417_0.conda
       - conda: https://conda.anaconda.org/bioconda/noarch/krona-2.8.1-pl5321hdfd78af_1.tar.bz2
@@ -619,7 +619,7 @@ environments:
       - conda: https://conda.anaconda.org/bioconda/osx-arm64/htslib-1.22.1-hfcd771d_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/osx-arm64/k8-1.2-hda5e58c_6.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/osx-arm64/minimap2-2.30-hba9b596_0.tar.bz2
-      - conda: https://conda.anaconda.org/bioconda/osx-arm64/nuclease-0.13.0-hfc06a8d_0.conda
+      - conda: https://conda.anaconda.org/bioconda/osx-arm64/nuclease-0.13.1-hfc06a8d_0.conda
       - conda: https://conda.anaconda.org/bioconda/osx-arm64/samtools-1.22.1-h267f7b9_0.tar.bz2
       - conda: https://conda.anaconda.org/bioconda/osx-arm64/sracha-0.5.0-h1a4e967_0.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/ca-certificates-2026.7.22-hbd8a1cb_0.conda
@@ -827,9 +827,9 @@ packages:
     - minimap2 >=2.30,<3.0a0
   size: 1357974
   timestamp: 1750025868795
-- conda: https://conda.anaconda.org/bioconda/linux-64/nuclease-0.13.0-hfa8f182_0.conda
-  sha256: 867563fc116de838d48c1194c80bced7e3cb04e59301b5bb56fcfa3cc174d7c2
-  md5: 02ff556454553b69172c11ac9701561f
+- conda: https://conda.anaconda.org/bioconda/linux-64/nuclease-0.13.1-hfa8f182_0.conda
+  sha256: 916f36eff429555121551dc673a974825d9bad27ae08c4739e5900a634428134
+  md5: a82715d7f7693e83d738e5a7edb7966f
   depends:
   - __glibc >=2.17,<3.0.a0
   - libgcc >=14
@@ -839,9 +839,9 @@ packages:
   purls: []
   run_exports:
     weak:
-    - nuclease >=0.13.0,<0.14.0a0
-  size: 2526288
-  timestamp: 1797364089845
+    - nuclease >=0.13.1,<0.14.0a0
+  size: 2532701
+  timestamp: 1798498060331
 - conda: https://conda.anaconda.org/bioconda/linux-64/samtools-1.22.1-h96c455f_0.tar.bz2
   sha256: 5850a463a6ccf6a6f94944944d9fa1a49a86942a4365d2aaa035b89ea56ea908
   md5: 7088984cee084e606b2826b1fc3b5906
@@ -938,9 +938,9 @@ packages:
     - minimap2 >=2.30,<3.0a0
   size: 1092467
   timestamp: 1750025704782
-- conda: https://conda.anaconda.org/bioconda/linux-aarch64/nuclease-0.13.0-hb05d258_0.conda
-  sha256: 82869f676b7e2db66995cffe81b0d9956ef28f10060057f47178cf373034be96
-  md5: cb2c8fac9a9e6703799dcde9f7ec5885
+- conda: https://conda.anaconda.org/bioconda/linux-aarch64/nuclease-0.13.1-hb05d258_0.conda
+  sha256: f6e3150c6e80cfd48c43df9e8c6c76cd365dc59bc63d6eef93fa84ad7a6256f8
+  md5: 9ef4e1181d6c6c6708c9fbac4bf04355
   depends:
   - libgcc >=14
   constrains:
@@ -949,9 +949,9 @@ packages:
   purls: []
   run_exports:
     weak:
-    - nuclease >=0.13.0,<0.14.0a0
-  size: 2424455
-  timestamp: 1797808265944
+    - nuclease >=0.13.1,<0.14.0a0
+  size: 2432962
+  timestamp: 1798497852258
 - conda: https://conda.anaconda.org/bioconda/linux-aarch64/samtools-1.22.1-h0b41a95_0.tar.bz2
   sha256: f1ef4ddea506eb9350baea1237418c41f4ac3e78c27c18ba68eb81c72dafd886
   md5: fca8f5c0738622a823b0f4c88be09aa7
@@ -1099,9 +1099,9 @@ packages:
     - minimap2 >=2.30,<3.0a0
   size: 493142
   timestamp: 1750027275243
-- conda: https://conda.anaconda.org/bioconda/osx-arm64/nuclease-0.13.0-hfc06a8d_0.conda
-  sha256: 6e90bacd2cd4a892d0697f1929d93f4e5d146576d8c43529ab6ce5c9739e2d36
-  md5: 13e04568cf7b60aae8c522e3f6b84261
+- conda: https://conda.anaconda.org/bioconda/osx-arm64/nuclease-0.13.1-hfc06a8d_0.conda
+  sha256: 8a78b8e0b7e9f89deec1e4032ca446442f78fe60dec66bc0dfb24be8aa120b6c
+  md5: e435c966acd39257d9f1c1d00ba33ea8
   depends:
   - __osx >=11.0
   constrains:
@@ -1110,9 +1110,9 @@ packages:
   purls: []
   run_exports:
     weak:
-    - nuclease >=0.13.0,<0.14.0a0
-  size: 2253463
-  timestamp: 1797363718223
+    - nuclease >=0.13.1,<0.14.0a0
+  size: 2260115
+  timestamp: 1798498148516
 - conda: https://conda.anaconda.org/bioconda/osx-arm64/samtools-1.22.1-h267f7b9_0.tar.bz2
   sha256: 95b8bdb3046f61f01eb361ecf6ae20901b8f741ff266a89c0a2246d54a7bd98c
   md5: 3c311a50c66efc4571c6db144cb50b24
